@@ -1,11 +1,11 @@
 package dev.progrev.app
 
 enum class Screen { FEED, LIVE, ERROR, UNKNOWN }
-enum class Action(val title: String) { LIKE("Лайк"), SHARE("Поделиться"), COPY("Скопировать ссылку") }
+enum class Action { LIKE, SHARE, COPY }
 
 object Rules {
     private val like = Regex("^(лайк|нравится|поставить лайк|like|like video)([ ,.:·].*)?$")
-    private val share = Regex("^(поделиться|отправить|share|share video)([ ,.:·].*)?$")
+    private val share = Regex("^(поделиться|share|share video)([ ,.:·].*)?$")
     private val failures = listOf("что-то пошло не так", "ошибка", "нет подключения", "повторить попытку",
         "нет интернета", "не удалось загрузить", "something went wrong", "network error", "try again",
         "no internet", "verify to continue", "подтвердите, что вы", "captcha")
@@ -14,6 +14,10 @@ object Rules {
     private val navigation = setOf("рекомендации", "рекомендуем", "для вас", "for you", "главная", "home")
     private val excluded = setOf("изменить профиль", "войти", "log in",
         "настройки", "settings", "закрыть", "close", "отмена", "cancel")
+
+    fun liked(label: String) = label.startsWith("убрать лайк") || label.startsWith("unlike") ||
+        label.startsWith("отменить лайк") || label.startsWith("вы поставили лайк") ||
+        label == "liked"
 
     fun button(label: String): Action? = when {
         like.matches(label) -> Action.LIKE
@@ -26,11 +30,10 @@ object Rules {
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || labels.any { it in excluded })
             return Screen.UNKNOWN
-        val feed = labels.any { it in navigation } && labels.any { share.matches(it) }
-        if (!feed) return Screen.UNKNOWN
+        if (labels.none { it in navigation }) return Screen.UNKNOWN
         if (liveBadge) return Screen.LIVE
-        return if (labels.any { like.matches(it) || it.startsWith("убрать лайк") ||
-                it.startsWith("unlike") || it.startsWith("не нравится,") }) Screen.FEED else Screen.UNKNOWN
+        val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
+        return if (controls) Screen.FEED else Screen.UNKNOWN
     }
 
     fun liveBadge(label: String, inHeader: Boolean) = label in live && !(inHeader && label == "live")

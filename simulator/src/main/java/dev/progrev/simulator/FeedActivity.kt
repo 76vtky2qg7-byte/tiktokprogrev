@@ -27,7 +27,7 @@ class FeedActivity : Activity() {
             2 -> "#702245"
             else -> "#125748"
         }))
-        like.text = "Лайк"
+        like.text = if (index == 4) "Убрать лайк" else "Лайк"
         Log.i("TestFeed", "page=$index")
     }
 
@@ -58,15 +58,15 @@ class FeedActivity : Activity() {
         row().apply {
             like = button("Лайк") {
                 like.text = "Убрать лайк"
-                Log.i("TestFeed", "liked")
+                Log.i("TestFeed", "liked=$index")
             }
             button("Поделиться") {
-                Log.i("TestFeed", "share")
+                Log.i("TestFeed", "share=$index")
                 AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
                     .setItems(arrayOf("Скопировать ссылку")) { _, _ ->
                         getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Демо", "https://example.org/$index"))
-                        Log.i("TestFeed", "copied")
+                        Log.i("TestFeed", "copied=$index")
                     }.show()
             }
         }
@@ -82,7 +82,7 @@ class FeedActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
         if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels / 4) {
-            Log.i("TestFeed", "swipe")
+            Log.i("TestFeed", "swipe=$index")
             if (!frozen) {
                 index++
                 drawPage()

@@ -30,6 +30,25 @@ class RulesTest {
         assertTrue(s.moved(Screen.FEED, "b", "c"))
         assertEquals(1, s.viewed)
     }
+    @Test fun noLikeOnLikedClip() {
+        for (label in listOf("убрать лайк", "unlike, 21", "отменить лайк", "вы поставили лайк")) {
+            assertTrue(Rules.liked(label))
+            assertNull(Rules.button(label))
+            assertEquals(Screen.FEED, Rules.classify(listOf("for you", label, "share"), false, false))
+        }
+        assertFalse(Rules.liked("лайк"))
+    }
+    @Test fun liveWithoutActionButtons() {
+        assertEquals(Screen.LIVE, Rules.classify(listOf("рекомендации", "прямой эфир"), true, false))
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("live"), true, false))
+    }
+    @Test fun neverSendToRecipient() {
+        assertNull(Rules.button("отправить"))
+        assertNull(Rules.button("send"))
+        assertEquals(Action.SHARE, Rules.button("поделиться"))
+        assertEquals(Action.COPY, Rules.button("copy link"))
+    }
+
     @Test fun pauseAndDeadline() {
         val s = Session(1000)
         s.advance(100)

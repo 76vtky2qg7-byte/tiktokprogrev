@@ -122,14 +122,9 @@ class MainActivity : Activity() {
                 if (it < low.progress) low.progress = it
             }
             slider("Длительность", "minutes", store.minutes, 120, "мин") {}
-            put(Switch(context).apply {
-                setText(R.string.skip_live)
-                setTextColor(ink)
-                textSize = 16f
-                minHeight = dp(48)
-                isChecked = store.skip
-                setOnCheckedChangeListener { _, on -> store.prefs.edit().putBoolean("skip", on).apply() }
-            })
+            put(label(getString(R.string.auto_cycle), 14, muted).apply {
+                setLineSpacing(dp(3).toFloat(), 1f)
+            }, 6)
         }, 10)
         page.put(box().apply {
             put(label("Журнал", 19, ink, true), weight = 1f)
@@ -183,7 +178,7 @@ class MainActivity : Activity() {
         access.text = if (ready) "●   Служба подключена     ›" else "○   Включить спецвозможности     ›"
         status.text = if (store.history.isBlank()) "СЕАНС ЕЩЁ НЕ ЗАПУСКАЛСЯ" else "ПОСЛЕДНИЙ СЕАНС"
         count.text = getString(R.string.count, store.number("viewed", 0))
-        launch.text = if (ready) "▶   Начать сеанс" else "Настроить доступ"
+        launch.text = if (ready) "▶   Запустить автоцикл" else "Настроить доступ"
         recent.text = store.history.lineSequence().take(3).joinToString("\n").ifBlank {
             "Здесь появятся действия и причины остановки."
         }

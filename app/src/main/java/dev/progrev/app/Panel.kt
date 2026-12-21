@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -42,35 +41,18 @@ class Panel(service: AccessibilityService) {
 
     private lateinit var counter: TextView
     private lateinit var pause: TextView
-    fun show(toggle: () -> Unit, stop: () -> Unit, ask: (Action) -> Unit) {
+    fun show(toggle: () -> Unit, stop: () -> Unit) {
         layout.removeAllViews()
         val buttons = line()
         counter = buttons.item("0")
         pause = buttons.item("Пауза", toggle)
         buttons.item("Стоп", stop)
-        val more = buttons.item("•••") {
-            val row = layout.getChildAt(1)
-            row.visibility = if (row.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        more.contentDescription = "Действия"
-        line().apply {
-            visibility = View.GONE
-            Action.entries.forEach { item(it.title) { ask(it) } }
-        }
         if (layout.parent == null) windows.addView(layout, params)
     }
     fun refresh(session: Session) {
         val sec = (session.remaining + 999) / 1000
         counter.text = layout.context.getString(R.string.counter, session.viewed, sec / 60, sec % 60)
-        pause.text = if (session.paused) "Далее" else "Пауза"
-    }
-    fun confirm(action: Action, yes: () -> Unit, no: () -> Unit) {
-        layout.removeAllViews()
-        line().apply {
-            item(action.title + "?")
-            item("Да", yes)
-            item("Отмена", no)
-        }
+        pause.text = if (session.paused) "Продолжить" else "Пауза"
     }
     fun remove() {
         if (layout.parent != null) windows.removeView(layout)
