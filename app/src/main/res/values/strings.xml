@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">TikTokProgrev</string>
+    <string name="access_description">Во время запущенного вами сеанса служба читает подписи элементов ленты TikTok, показывает панель и выполняет свайпы. Лайк, меню отправки и копирование требуют подтверждения. Содержимое экрана не сохраняется и не передаётся.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#007D68</item>
+        <item name="android:windowBackground">#F3F5F8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="DarkTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#5BE9C1</item>
+        <item name="android:windowBackground">#10151F</item>
+    </style>
+    <string name="skip_live">Пропускать LIVE</string>
+    <string name="setting_value">%1$d %2$s</string>
+    <string name="count">%1$d</string>
+    <string name="counter">%1$d  ·  %2$d:%3$02d</string>
+</resources>
