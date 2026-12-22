@@ -62,7 +62,7 @@ class RulesTest {
     @Test fun russian() = assertEquals(Screen.FEED, classify())
     @Test fun english() = assertEquals(Screen.FEED, Rules.classify(listOf("for you", "like, 12", "share"), false, false))
     @Test fun notEnoughEvidence() = assertEquals(Screen.UNKNOWN, Rules.classify(listOf("лайк", "поделиться"), false, false))
-    @Test fun errorOverridesLive() = assertEquals(Screen.ERROR, classify("ошибка сети", live = true))
+    @Test fun networkWaitOverridesLive() = assertEquals(Screen.WAIT, classify("ошибка сети", live = true))
     @Test fun inputStops() = assertEquals(Screen.UNKNOWN, classify(blocked = true))
     @Test fun dialogStops() = assertEquals(Screen.UNKNOWN, classify("закрыть"))
     @Test fun liveBadge() = assertEquals(Screen.LIVE, classify(live = Rules.liveBadge("live", false)))
@@ -275,5 +275,76 @@ class RulesTest {
         assertTrue(swipe.start - swipe.end >= .60f)
         assertNotEquals(swipe.x, Rules.swipeSpec(Screen.LIVE, 1).x)
         assertNotEquals(Rules.swipeSpec(Screen.LIVE, 1).x, Rules.swipeSpec(Screen.LIVE, 2).x)
+    }
+    @Test fun catalogRecognizesFeedCardsWithoutEngagement() {
+        val cases = listOf(
+            listOf("Реклама", "Перейти на сайт"),
+            listOf("Sponsored", "Shop now"),
+            listOf("Платное партнёрство"),
+            listOf("People you may know", "Follow"),
+            listOf("Возможно, вы знакомы", "Подписаться"),
+            listOf("Смотреть историю"),
+            listOf("This video may be disturbing"),
+            listOf("Видео недоступно"),
+            listOf("Video unavailable"),
+            listOf("Gesponsert", "Jetzt einkaufen"),
+            listOf("Sponsrad", "Handla nu"),
+            listOf("Maksettu kumppanuus")
+        )
+        for (labels in cases) assertEquals(labels.toString(), "SKIP",
+            Rules.classify((feed + labels).map(Rules::normalize), false, false).name)
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("sponsored"), false, false))
+        assertEquals(Screen.FEED, Rules.classify(feed + "сегодня видел рекламу", false, false))
+    }
+
+    @Test fun catalogKeepsAccountAndSystemWarningsManual() {
+        for (notice in listOf("Your account is temporarily suspended", "Подтвердите возраст",
+            "Enter your passcode", "Достигнут лимит экранного времени", "Time to take a break?",
+            "Sleep reminder", "Services not available in your country or region",
+            "Accept the terms of service", "Your account has been banned", "Allow access to contacts",
+            "Введите код подтверждения", "Bekräfta din ålder")) {
+            assertEquals(notice, "HOLD", Rules.classify(feed + Rules.normalize(notice), false, true).name)
+        }
+    }
+
+    @Test fun catalogWaitsForTransientScreens() {
+        for (notice in listOf("No network connection", "Нет подключения к интернету", "Загрузка…",
+            "Keine Internetverbindung", "Ingen internetanslutning", "Ei internetyhteyttä")) {
+            assertEquals(notice, "WAIT", Rules.classify(feed + Rules.normalize(notice), false, false).name)
+        }
+        assertEquals(Screen.ERROR, Rules.classify(feed + "captcha", false, false))
+    }
+
+    @Test fun optionalPromptNeedsSpecificTitleAndDecline() {
+        assertEquals("PROMPT", Rules.classify(listOf("Sync your contacts", "Not now").map(Rules::normalize), false, true,
+            knownFeedWindow = true).name)
+        assertEquals("PROMPT", Rules.classify(listOf("Включите уведомления", "Не сейчас").map(Rules::normalize), false, true,
+            knownFeedWindow = true).name)
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("не сейчас"), false, true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("sync your contacts", "allow"), false, true))
+        assertEquals("HOLD", Rules.classify(listOf("Enter your passcode", "Not now").map(Rules::normalize), false, true).name)
+        assertEquals("DISMISS", Rules.button("не сейчас")?.name)
+        assertNull(Rules.button("разрешить"))
+    }
+
+    @Test fun photoCounterAndSessionDurationBoundaries() {
+        assertTrue(ScreenCatalog.photoCounter("2/7", true))
+        assertFalse(ScreenCatalog.photoCounter("2/7", false))
+        assertFalse(ScreenCatalog.photoCounter("8/7", true))
+        assertFalse(ScreenCatalog.photoCounter("0/8", true))
+        assertFalse(ScreenCatalog.photoCounter("1:07", true))
+        assertEquals(720, ScreenCatalog.sessionMinutes(721))
+        assertEquals(1, ScreenCatalog.sessionMinutes(0))
+        val session = Session(720 * 60000L)
+        session.advance(1000L)
+        session.advance(1000L + 12 * 60 * 60000L)
+        assertEquals(0L, session.remaining)
+    }
+
+    @Test fun localizedNavigationAndPhotoPosts() {
+        assertEquals(Screen.FEED, Rules.classify(listOf("för dig", "gilla", "dela"), false, false))
+        assertEquals(Screen.FEED, Rules.classify(listOf("sinulle", "tykkää", "jaa"), false, false))
+        assertEquals(Screen.PHOTO, Rules.classify(listOf("für dich", "foto-modus"), false, false))
+        assertEquals(Screen.LIVE, Rules.classify(listOf("för dig", "live nu"), false, false))
     }
 }

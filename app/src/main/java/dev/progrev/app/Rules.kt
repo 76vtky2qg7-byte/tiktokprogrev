@@ -1,7 +1,7 @@
 package dev.progrev.app
 
-enum class Screen { FEED, PHOTO, LIVE, SURVEY, LIMIT, ERROR, UNKNOWN }
-enum class Action { LIKE, SHARE, COPY, SAVE }
+enum class Screen { FEED, PHOTO, LIVE, SURVEY, SKIP, PROMPT, WAIT, HOLD, LIMIT, ERROR, UNKNOWN }
+enum class Action { LIKE, SHARE, COPY, SAVE, DISMISS, RETRY }
 
 object Rules {
     private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -16,10 +16,12 @@ object Rules {
     private val save = Regex("^(добавить в избранное|добавить видео в избранное|add to favorites|add video to favorites|favorite video|bookmark video)([ ,.:·].*)?$")
     private val saved = Regex("^(удалить из избранного|убрать из избранного|в избранном|добавлено в избранное|remove from favorites|remove video from favorites|added to favorites|video favorited|remove bookmark|bookmarked)([ ,.:·].*)?$")
 
-    fun saved(label: String) = saved.matches(label)
+    fun saved(label: String) = saved.matches(label) || ScreenCatalog.isSaved(label)
     fun rateLimited(labels: List<String>) = labels.any {
         (it.contains("слишком быстро") && (it.contains("нажимаете") || it.contains("действия"))) ||
-            it.contains("tapping too fast") || it.contains("too many attempts") ||
+            it.contains("tapping too fast") || it.contains("liking too fast") || it.contains("following too fast") ||
+            it.contains("commenting too fast") || it.contains("too many attempts") ||
+            (it.startsWith("вы слишком часто") && (it.contains("лайк") || it.contains("нажимаете"))) ||
             it.contains("слишком много попыток") || it.contains("you're going too fast")
     }
     fun chooseFavorite(enabled: Boolean, draw: Int) = enabled && draw == 0
@@ -51,8 +53,8 @@ object Rules {
     }
 
     fun liked(label: String) = label == "video liked" || label == "вам понравилось это видео" ||
-        unlike.matches(label)
-    fun isNavigation(label: String) = nav.matches(label)
+        unlike.matches(label) || ScreenCatalog.isLiked(label)
+    fun isNavigation(label: String) = nav.matches(label) || ScreenCatalog.isNav(label)
     fun isComments(label: String) = comments.matches(label)
     fun isBlocked(labels: List<String>) = labels.any { it in excluded }
 
@@ -61,7 +63,7 @@ object Rules {
         share.matches(label) -> Action.SHARE
         copy.matches(label) -> Action.COPY
         save.matches(label) -> Action.SAVE
-        else -> null
+        else -> ScreenCatalog.action(label)
     }
 
     fun isSurvey(labels: List<String>): Boolean {
@@ -74,7 +76,7 @@ object Rules {
             it.contains("does this video feel too much like an ad") ||
             it.contains("does this video look too much like an ad") ||
             it.contains("is this video too much like an ad") }
-        return send && yes && no && (question || (partial && unsure))
+        return (send && yes && no && (question || (partial && unsure))) || ScreenCatalog.survey(labels)
     }
 
     private fun previewLabel(label: String, prefix: String): Boolean =
@@ -91,25 +93,33 @@ object Rules {
         return (preview && (liveStatus || host || invite)) || (host && invite)
     }
 
-    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
+    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE || screen == Screen.SKIP
     fun skipOnly(screen: Screen) = longSkip(screen)
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
+        if (ScreenCatalog.manual(labels) != null) return Screen.HOLD
         if (rateLimited(labels)) return Screen.LIMIT
+        if (labels.any { it.startsWith("captcha") || it.startsWith("verify to continue") ||
+                it.startsWith("подтвердите, что вы") }) return Screen.ERROR
+        if (loginRequired(labels)) return Screen.UNKNOWN
+        if (ScreenCatalog.transient(labels)) return Screen.WAIT
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
-        if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
+        val inFeed = navigation || actionGroup || knownFeedWindow
+        if (ScreenCatalog.optionalPrompt(labels) && (inFeed || blocked)) return Screen.PROMPT
+        if (blocked || isBlocked(labels)) return Screen.UNKNOWN
         if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
-        if (liveBadge || groupLive(labels)) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
-        if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
+        if (liveBadge || groupLive(labels) || labels.any(ScreenCatalog::isLive)) return if (inFeed) Screen.LIVE else Screen.UNKNOWN
+        if (photoBadge || labels.any(ScreenCatalog::isPhoto)) return if (inFeed) Screen.PHOTO else Screen.UNKNOWN
+        if (ScreenCatalog.card(labels) != null) return if (inFeed) Screen.SKIP else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
-        val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
+        val controls = labels.any { button(it) == Action.SHARE } && labels.any { button(it) == Action.LIKE || liked(it) }
         return if (controls) Screen.FEED else Screen.UNKNOWN
     }
 
     fun photoBadge(label: String, outsideContent: Boolean): Boolean =
-        photoPosition.matches(label) || (!outsideContent && photo.matches(label)) ||
+        photoPosition.matches(label) || ScreenCatalog.isPhoto(label) || (!outsideContent && photo.matches(label)) ||
             label in setOf("режим фото", "фотопубликация", "photo mode", "photo post", "photo slideshow", "photo carousel", "image carousel")
 
     data class SwipeSpec(val start: Float, val end: Float, val duration: Long, val x: Float = .5f)
@@ -118,6 +128,7 @@ object Rules {
         else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
+        if (ScreenCatalog.isLive(label)) return true
         val name = live.firstOrNull { previewLabel(label, it) } ?: return false
         return !(inHeader && name == "live")
     }

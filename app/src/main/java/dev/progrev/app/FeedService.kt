@@ -23,6 +23,9 @@ class FeedService : AccessibilityService() {
     private var session: Session? = null
     private var pace = ActionPacer()
     private var skipRestricted = false
+    private var interruption: Screen? = null
+    private var interruptionStarted = 0L
+    private var interruptionClicked = false
     private var target = ""
     private var windowId = -1
     private var openedAt = 0L
@@ -53,6 +56,9 @@ class FeedService : AccessibilityService() {
         target = pkg
         pace = ActionPacer()
         skipRestricted = false
+        interruption = null
+        interruptionStarted = 0L
+        interruptionClicked = false
         windowId = -1
         step = Step.WATCH
         clipboardUntil = 0L
@@ -92,6 +98,11 @@ class FeedService : AccessibilityService() {
             guarded { ratePause() }
             return
         }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            ScreenCatalog.systemPermissionPackage(event.packageName?.toString().orEmpty())) {
+            stop("Системное окно разрешения • требуется ручное действие")
+            return
+        }
         if (windowId == -1 || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (event.packageName == packageName || event.eventTime < openedAt) return
         if (event.packageName?.toString() != target) {
@@ -100,7 +111,8 @@ class FeedService : AccessibilityService() {
             else stop("Выход из TikTok")
         }
         else if (!menuOpen && event.className?.contains("Dialog") == true) guarded {
-            if (read() != null) stop("Неизвестное окно")
+            val next = read()
+            if (next != null && next.screen !in setOf(Screen.WAIT, Screen.PROMPT)) stop("Неизвестное окно")
         }
         else if (!menuOpen && event.windowId != windowId) guarded { read() }
     }
@@ -120,7 +132,12 @@ class FeedService : AccessibilityService() {
             ratePause()
             return null
         }
-        if (windowId != -1 && !menuOpen && root.windowId != windowId) {
+        if (feed.screen == Screen.HOLD) {
+            stop(feed.manualReason ?: "Требуется ручная проверка")
+            return null
+        }
+        if (windowId != -1 && !menuOpen && root.windowId != windowId &&
+            feed.screen !in setOf(Screen.PROMPT, Screen.WAIT)) {
             stop("Неизвестное окно")
             return null
         }
@@ -148,11 +165,53 @@ class FeedService : AccessibilityService() {
             deadline = now + 55000L
             clipboardUntil = 0L
             skipRetries = 0
+            interruption = null
             store.log("Перерыв • предупреждение TikTok, 30 с")
             showPanel()
         }
         panel.refresh(s, pace.restTime(now))
         schedule(500)
+    }
+
+    private fun handleInterruption(feed: Feed, s: Session, now: Long) {
+        val kind = feed.screen
+        if (interruption != kind) {
+            interruption = kind
+            interruptionStarted = now
+            interruptionClicked = false
+            if (step != Step.WATCH) skipRestricted = true
+            step = Step.WATCH
+            current = ""
+            windowId = -1
+            waiting = false
+            missingSince = 0L
+            deadline = now + 115000L
+            showPanel()
+            store.log(if (kind == Screen.WAIT) "Ожидание сети или загрузки" else "Необязательное предложение")
+        }
+        s.advance(now)
+        if (s.remaining == 0L) return stop("Время истекло")
+        val elapsed = now - interruptionStarted
+        panel.refresh(s, status = if (kind == Screen.WAIT) "Ожидаю загрузку…" else "Предложение TikTok")
+        if (s.paused) return schedule(800)
+        val timeout = if (kind == Screen.WAIT) 90000L else 12000L
+        if (elapsed >= timeout) return stop(if (kind == Screen.WAIT)
+            "Сеть или загрузка не восстановилась" else "Предложение требует ручного действия")
+        if (!interruptionClicked && pace.waitTime(now) == 0L) {
+            val action = when {
+                kind == Screen.PROMPT && feed.canDismiss -> Action.DISMISS
+                kind == Screen.WAIT && elapsed >= 10000L && feed.canRetry -> Action.RETRY
+                else -> null
+            }
+            if (action != null) {
+                interruptionClicked = true
+                if (feed.click(action)) {
+                    pace.acted(elapsedRealtime())
+                    store.log(if (action == Action.DISMISS) "Предложение отклонено" else "Повтор загрузки")
+                } else store.log("Команда недоступна, ожидаю изменения экрана")
+            }
+        }
+        schedule(750)
     }
 
     private fun checkFeed() {
@@ -170,6 +229,12 @@ class FeedService : AccessibilityService() {
         }
         val now = elapsedRealtime()
         if (feed.needsLogin) return stop("Войдите в TikTok и откройте рекомендации")
+        if (feed.screen == Screen.PROMPT || feed.screen == Screen.WAIT) return handleInterruption(feed, s, now)
+        if (interruption != null) {
+            interruption = null
+            waiting = false
+            deadline = now + 25000L
+        }
         if (windowId == -1) {
             if (feed.screen == Screen.UNKNOWN || feed.identity.isBlank()) {
                 if (now >= deadline) return stop("Лента не распознана • ${feed.missing}")
@@ -201,6 +266,7 @@ class FeedService : AccessibilityService() {
         val wait = pace.waitTime(now)
         if (step in setOf(Step.WATCH, Step.SAVE, Step.SHARE, Step.RETURN) &&
             Rules.skipOnly(feed.screen) && feed.windowId == windowId && (!menuOpen || !feed.canCopy)) {
+            if (feed.screen == Screen.SKIP) store.log("Пропускаю • ${feed.cardReason ?: "Карточка"}")
             current = feed.identity
             skipRetries = 0
             return swipe(feed, s)
@@ -225,6 +291,7 @@ class FeedService : AccessibilityService() {
                     Screen.LIVE -> "LIVE пропущен"
                     Screen.PHOTO -> "Фотопост пропущен"
                     Screen.SURVEY -> "Опрос пропущен"
+                    Screen.SKIP -> "Карточка пропущена"
                     else -> "Просмотрено • ${s.viewed}"
                 })
                 skipRetries = 0

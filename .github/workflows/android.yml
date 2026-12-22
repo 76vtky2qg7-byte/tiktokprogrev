@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,7 +29,7 @@ jobs:
           name: reports
           path: app/build/reports/
       - name: Test photo, group LIVE, survey and cooldown in isolated Android emulator
-        timeout-minutes: 12
+        timeout-minutes: 19
         run: |
           set -euo pipefail
           sudo chmod 666 /dev/kvm
@@ -142,6 +142,50 @@ jobs:
           assert entries[5][0]-entries[4][0] >= 3.9, entries
           assert entries[6][0]-entries[5][0] >= 3.9, entries
           print("PACE SMOKE PASS: 30-second rest; no repeated action on limited video; paced actions; favorites disabled.")
+          PY
+          adb shell am force-stop dev.progrev.app
+          adb shell am force-stop com.zhiliaoapp.musically
+          adb shell am start -W -n com.zhiliaoapp.musically/dev.progrev.simulator.FeedActivity --es variant catalog
+          adb shell am force-stop com.zhiliaoapp.musically
+          adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
+          adb shell settings put secure accessibility_enabled 1
+          adb logcat -c
+          ready=0
+          for i in $(seq 1 8); do
+            adb shell am start -W -n dev.progrev.app/.MainActivity
+            sleep 2
+            adb shell uiautomator dump /sdcard/catalog-window.xml
+            adb pull /sdcard/catalog-window.xml "$RUNNER_TEMP/survey-diag/catalog-window.xml"
+            if coords=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; nodes=list(E.parse(sys.argv[1]).iter("node")); n=next((n for n in nodes if "Запустить автоцикл" in n.get("text","")),None); assert n is not None; a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+c)//2,(b+d)//2)' "$RUNNER_TEMP/survey-diag/catalog-window.xml"); then
+              read -r x y <<< "$coords"
+              ready=1
+              break
+            fi
+            adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
+            adb shell settings put secure accessibility_enabled 1
+          done
+          test "$ready" = 1
+          adb shell input tap "$x" "$y"
+          for i in $(seq 1 70); do
+            adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/catalog-smoke.log"
+            if grep -q 'page=10$' "$RUNNER_TEMP/catalog-smoke.log"; then break; fi
+            sleep 2
+          done
+          sleep 5
+          adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/catalog-smoke.log"
+          cat "$RUNNER_TEMP/catalog-smoke.log"
+          python3 - "$RUNNER_TEMP/catalog-smoke.log" <<'PY'
+          import re, sys
+          log = open(sys.argv[1], encoding="utf-8").read()
+          steps = [(a,int(i)) for a,i in re.findall(r"\b(liked|share|copied|swipe|favorite|prompt-declined|network-retry|forbidden)=(\d+)", log)]
+          expected = [("swipe",i) for i in range(1,7)] + [("prompt-declined",7)]
+          assert steps[:len(expected)] == expected, steps
+          assert steps.count(("network-retry",8)) == 1, steps
+          assert ("liked",9) in steps and ("copied",9) in steps and ("swipe",9) in steps, steps
+          assert not any(a=="forbidden" or i==10 for a,i in steps), steps
+          assert not any(a in ("liked","favorite","share","copied") for a,i in steps if i<=6), steps
+          assert "page=10" in log, log
+          print("CATALOG SMOKE PASS: unsafe cards skipped, optional prompt declined, network retry once, normal feed recovered, account block untouched.")
           PY
       - uses: actions/upload-artifact@v4
         if: always()
