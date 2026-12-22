@@ -1,7 +1,5 @@
 package dev.progrev.app
 
-import kotlin.random.Random
-
 enum class Screen { FEED, PHOTO, LIVE, SURVEY, LIMIT, ERROR, UNKNOWN }
 enum class Action { LIKE, SHARE, COPY, SAVE }
 
@@ -79,24 +77,8 @@ object Rules {
         return send && yes && no && (question || (partial && unsure))
     }
 
-    private fun labelMatches(label: String, prefix: String): Boolean =
-        label == prefix || label.startsWith("$prefix,") || label.startsWith("$prefix.") ||
-            label.startsWith("$prefix:") || label.startsWith("$prefix ·")
-
-    fun groupLive(labels: List<String>): Boolean {
-        val preview = labels.any { label ->
-            listOf("нажмите для просмотра", "tap to watch", "tap to view").any { labelMatches(label, it) }
-        }
-        val host = labels.any { labelMatches(it, "ведущий") || labelMatches(it, "host") }
-        val invite = labels.any { labelMatches(it, "запросить") || labelMatches(it, "request") }
-        val status = labels.any { labelMatches(it, "сейчас в эфире") || labelMatches(it, "live now") }
-        return (preview && (host || invite || status)) || (host && invite)
-    }
-
-    const val maxMinutes = 720
-    fun sessionMinutes(value: Int) = value.coerceIn(1, maxMinutes)
-    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
-    fun skipOnly(screen: Screen) = longSkip(screen)
+    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY
+    fun skipOnly(screen: Screen) = longSkip(screen) || screen == Screen.LIVE
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
@@ -105,7 +87,7 @@ object Rules {
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
         if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
-        if (liveBadge || groupLive(labels)) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
+        if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
@@ -120,12 +102,12 @@ object Rules {
         SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
-        val name = live.firstOrNull { labelMatches(label, it) } ?: return false
+        val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
         return !(inHeader && name == "live")
     }
 }
 
-class ActionPacer(private val random: Random = Random.Default) {
+class ActionPacer {
     private var nextAction = 0L
     private var restUntil = 0L
 
@@ -133,7 +115,7 @@ class ActionPacer(private val random: Random = Random.Default) {
     fun restTime(now: Long) = (restUntil - now).coerceAtLeast(0L)
 
     fun acted(now: Long) {
-        nextAction = maxOf(restUntil, now + random.nextLong(1000L, 2501L))
+        nextAction = now + 4000L
     }
 
     fun warned(now: Long): Boolean {

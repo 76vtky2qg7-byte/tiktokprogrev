@@ -323,12 +323,9 @@ class FeedService : AccessibilityService() {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
         val spec = Rules.swipeSpec(source)
-        val x = if (source == Screen.LIVE) b.left + b.width() *
-            when (skipRetries) { 1 -> .60f; 2 -> .25f; else -> .38f }
-            else b.exactCenterX()
         val path = Path().apply {
-            moveTo(x, b.top + b.height() * spec.start)
-            lineTo(x, b.top + b.height() * spec.end)
+            moveTo(b.exactCenterX(), b.top + b.height() * spec.start)
+            lineTo(b.exactCenterX(), b.top + b.height() * spec.end)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, spec.duration)).build()

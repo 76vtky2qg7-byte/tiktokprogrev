@@ -98,8 +98,7 @@ jobs:
           expected = [(action, str(i)) for i in range(1, 7)
                       for action in (("liked", "share", "copied", "swipe") if i in (1,6) else ("swipe",))]
           assert steps[:len(expected)] == expected, (expected, steps)
-          assert "live-gesture-intercepted=4" in log, log
-          print("ROLLBACK SMOKE PASS: photos, group LIVE (intercepted gesture), survey, and regular videos.")
+          print("SURVEY SMOKE PASS: photo posts and survey skipped using long swipe; no answer sent; videos before and after reached.")
           PY
           adb shell am force-stop dev.progrev.app
           adb shell am force-stop com.zhiliaoapp.musically
@@ -139,8 +138,8 @@ jobs:
                       ("liked",3),("share",3),("copied",3)]
           assert [(a,i) for t,a,i in entries[:len(expected)]] == expected, entries
           assert entries[2][0]-entries[1][0] >= 29.9, entries
-          assert entries[5][0]-entries[4][0] >= 0.95, entries
-          assert entries[6][0]-entries[5][0] >= 0.95, entries
+          assert entries[5][0]-entries[4][0] >= 3.9, entries
+          assert entries[6][0]-entries[5][0] >= 3.9, entries
           print("PACE SMOKE PASS: 30-second rest; no repeated action on limited video; paced actions; favorites disabled.")
           PY
       - uses: actions/upload-artifact@v4

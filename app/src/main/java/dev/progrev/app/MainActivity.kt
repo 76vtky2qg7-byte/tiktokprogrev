@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             high = slider("Просмотр до", "high", store.high, 60, "с") {
                 if (it < low.progress) low.progress = it
             }
-            slider("Длительность (до 12 ч)", "minutes", store.minutes, Rules.maxMinutes, "мин") {}
+            slider("Длительность", "minutes", store.minutes, 120, "мин") {}
             put(Switch(context).apply {
                 text = "Случайное сохранение в избранное"
                 setTextColor(ink)

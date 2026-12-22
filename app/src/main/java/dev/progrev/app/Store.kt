@@ -10,7 +10,7 @@ class Store(context: Context) {
     val low get() = number("low", 6)
     val high get() = number("high", 12)
     val randomFavorites get() = prefs.getBoolean("randomFavorites", false)
-    val minutes get() = Rules.sessionMinutes(number("minutes", 15))
+    val minutes get() = number("minutes", 15)
     val history get() = prefs.getString("history", "").orEmpty()
 
     fun log(message: String) {
