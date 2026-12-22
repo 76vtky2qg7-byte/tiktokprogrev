@@ -101,6 +101,12 @@ class RulesTest {
         assertEquals(Screen.LIVE, Rules.classify(listOf("рекомендации", "прямой эфир"), true, false))
         assertEquals(Screen.UNKNOWN, Rules.classify(listOf("live"), true, false))
     }
+    @Test fun realRussianLivePreview() {
+        val labels = listOf("Рекомендации", "Сейчас в эфире", "Нажмите для просмотра", "Запросить").map(Rules::normalize)
+        assertTrue(Rules.liveBadge(labels[1], false))
+        assertEquals(Screen.LIVE, Rules.classify(labels, true, false))
+        assertFalse(Rules.liveBadge(labels[2], false))
+    }
     @Test fun recognizedLiveInEstablishedFeedNeedsNoOtherButtons() {
         for (label in listOf("LIVE", "Нажмите, чтобы посмотреть прямой эфир", "Watch LIVE now", "Смотреть трансляцию")) {
             val normalized = Rules.normalize(label)

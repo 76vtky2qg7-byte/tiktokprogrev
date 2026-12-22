@@ -23,7 +23,7 @@ object Rules {
     private val failures = listOf("что-то пошло не так", "ошибка", "нет подключения", "повторить попытку",
         "нет интернета", "не удалось загрузить", "something went wrong", "network error", "try again",
         "no internet", "verify to continue", "подтвердите, что вы", "captcha")
-    private val live = setOf("live", "прямой эфир", "в прямом эфире", "смотреть live", "watch live",
+    private val live = setOf("live", "прямой эфир", "в прямом эфире", "сейчас в эфире", "live now", "смотреть live", "watch live",
         "войти в эфир", "нажмите, чтобы смотреть live", "tap to watch live",
         "смотреть прямой эфир", "смотреть трансляцию", "смотреть эфир", "смотреть трансляцию live",
         "нажмите, чтобы посмотреть live", "нажмите, чтобы посмотреть прямой эфир",
