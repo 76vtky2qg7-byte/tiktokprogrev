@@ -17,6 +17,9 @@ class FeedActivity : Activity() {
     private var index = 1
     private var startY = 0f
     private var frozen = false
+    private val variant by lazy { getPreferences(MODE_PRIVATE).getString("variant", "basic") }
+    private val rich get() = variant == "rich" || variant == "slow"
+    private val likedLabel get() = if (rich) "Убрать отметку «Нравится», кнопка" else "Убрать лайк"
     private lateinit var title: TextView
     private lateinit var like: Button
 
@@ -27,18 +30,19 @@ class FeedActivity : Activity() {
             2 -> "#702245"
             else -> "#125748"
         }))
-        like.text = if (index == 4) "Убрать лайк" else "Лайк"
+        like.text = if (index == 4) likedLabel else if (rich) "Поставить отметку «Нравится»" else "Лайк"
         Log.i("TestFeed", "page=$index")
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        intent.getStringExtra("variant")?.let { getPreferences(MODE_PRIVATE).edit().putString("variant", it).apply() }
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(12, 85, 12, 90)
         }
-        page.addView(TextView(this).apply { text = "Рекомендации"; textSize = 18f })
+        page.addView(TextView(this).apply { text = if (rich) "Рекомендации, вкладка 2 из 2" else "Рекомендации"; textSize = 18f })
         title = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 34f
@@ -57,10 +61,10 @@ class FeedActivity : Activity() {
         }
         row().apply {
             like = button("Лайк") {
-                like.text = "Убрать лайк"
+                like.text = likedLabel
                 Log.i("TestFeed", "liked=$index")
             }
-            button("Поделиться") {
+            button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
                     .setItems(arrayOf("Скопировать ссылку")) { _, _ ->
@@ -75,8 +79,14 @@ class FeedActivity : Activity() {
             button("Окно") { AlertDialog.Builder(this@FeedActivity).setMessage("Неизвестное окно").show() }
             button("Зависнуть") { frozen = true }
         }
-        setContentView(page)
-        drawPage()
+        fun ready() {
+            setContentView(page)
+            drawPage()
+        }
+        if (variant == "slow" || variant == "blank") {
+            setContentView(TextView(this).apply { text = "Загрузка…" })
+            if (variant == "slow") window.decorView.postDelayed({ ready() }, 11500)
+        } else ready()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

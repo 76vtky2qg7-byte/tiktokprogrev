@@ -4,39 +4,61 @@ enum class Screen { FEED, LIVE, ERROR, UNKNOWN }
 enum class Action { LIKE, SHARE, COPY }
 
 object Rules {
-    private val like = Regex("^(лайк|нравится|поставить лайк|like|like video)([ ,.:·].*)?$")
-    private val share = Regex("^(поделиться|share|share video)([ ,.:·].*)?$")
+    private val whitespace = Regex("[\\s\\p{Z}]+")
+    private val quotes = Regex("[«»„“”\"‘’]")
+    private val like = Regex("^(лайк|нравится|мне нравится|поставить лайк|поставить (отметку )?нравится|отметить как понравившееся|like|like video|like this video)([ ,.:·].*)?$")
+    private val unlike = Regex("^(убрать (лайк|отметку нравится)|снять лайк|отменить (лайк|отметку нравится)|вы поставили лайк|unlike|liked)([ ,.:·].*)?$")
+    private val share = Regex("^(поделиться|share)([ ,.:·].*)?$")
+    private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
+    private val comments = Regex("^(комментарии|открыть комментарии|просмотреть комментарии|comments|view comments)([ ,.:·].*)?$")
+    private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link)(,? (кнопка|button))?$")
+
+    fun normalize(text: CharSequence): String {
+        val label = whitespace.replace(quotes.replace(text.take(240), ""), " ").trim().lowercase()
+        return label.removePrefix("кнопка, ").removePrefix("кнопка ").removePrefix("button, ")
+            .removePrefix("button ").removePrefix("вкладка, ").removePrefix("вкладка ")
+            .removePrefix("выбрано, ").removePrefix("выбрана, ").removePrefix("selected, ")
+    }
+
     private val failures = listOf("что-то пошло не так", "ошибка", "нет подключения", "повторить попытку",
         "нет интернета", "не удалось загрузить", "something went wrong", "network error", "try again",
         "no internet", "verify to continue", "подтвердите, что вы", "captcha")
     private val live = setOf("live", "прямой эфир", "в прямом эфире", "смотреть live", "watch live",
         "войти в эфир", "нажмите, чтобы смотреть live", "tap to watch live")
-    private val navigation = setOf("рекомендации", "рекомендуем", "для вас", "for you", "главная", "home")
     private val excluded = setOf("изменить профиль", "войти", "log in",
         "настройки", "settings", "закрыть", "close", "отмена", "cancel")
 
-    fun liked(label: String) = label.startsWith("убрать лайк") || label.startsWith("unlike") ||
-        label.startsWith("отменить лайк") || label.startsWith("вы поставили лайк") ||
-        label == "liked"
+    fun loginRequired(labels: List<String>) = labels.any {
+        it == "log in to tiktok" || it == "войти в tiktok" || it == "вход в tiktok" ||
+            it == "войдите в tiktok" || it == "sign up for tiktok" || it == "регистрация в tiktok"
+    }
+
+    fun liked(label: String) = unlike.matches(label)
+    fun isNavigation(label: String) = nav.matches(label)
+    fun isComments(label: String) = comments.matches(label)
+    fun isBlocked(labels: List<String>) = labels.any { it in excluded }
 
     fun button(label: String): Action? = when {
         like.matches(label) -> Action.LIKE
         share.matches(label) -> Action.SHARE
-        label == "скопировать ссылку" || label == "copy link" -> Action.COPY
+        copy.matches(label) -> Action.COPY
         else -> null
     }
 
-    fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean): Screen {
+    fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false): Screen {
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
-        if (blocked || labels.any { it in excluded })
-            return Screen.UNKNOWN
-        if (labels.none { it in navigation }) return Screen.UNKNOWN
-        if (liveBadge) return Screen.LIVE
+        if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
+        val navigation = labels.any(::isNavigation)
+        if (liveBadge) return if (navigation || actionGroup) Screen.LIVE else Screen.UNKNOWN
+        if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
         return if (controls) Screen.FEED else Screen.UNKNOWN
     }
 
-    fun liveBadge(label: String, inHeader: Boolean) = label in live && !(inHeader && label == "live")
+    fun liveBadge(label: String, inHeader: Boolean): Boolean {
+        val name = label.substringBefore(", ")
+        return name in live && !(inHeader && name == "live")
+    }
 }
 
 class Session(val length: Long) {

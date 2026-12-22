@@ -12,16 +12,35 @@ class Feed(root: AccessibilityNodeInfo) {
     private var blocked = false
     private var live = false
     private var nodes = 0
+    private var truncated = false
+    private var likedTarget: AccessibilityNodeInfo? = null
+    private var comments: AccessibilityNodeInfo? = null
+    val needsLogin get() = Rules.loginRequired(labels)
+    val obstructed get() = blocked || Rules.isBlocked(labels)
+    val missing: String get() = when {
+        truncated -> "слишком много элементов"
+        blocked -> "поле ввода или диалог"
+        Rules.isBlocked(labels) -> "открыто меню или окно входа"
+        labels.isEmpty() -> "нет доступных подписей"
+        else -> listOfNotNull(
+            "вкладка".takeUnless { labels.any(Rules::isNavigation) },
+            "лайк".takeUnless { alreadyLiked || Action.LIKE in targets },
+            "поделиться".takeUnless { Action.SHARE in targets },
+            "комментарии".takeIf { comments == null }
+        ).joinToString(", ").ifEmpty { "нет данных о ролике" }
+    }
     var alreadyLiked = false
         private set
-    val canCopy get() = Action.COPY in targets && Action.COPY !in ambiguous && !blocked
+    val canCopy get() = Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val screen: Screen
     val identity: String
 
     init {
         read(root, 0, null)
-        screen = Rules.classify(labels, live, blocked)
-        identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && it.any(Char::isLetter) && !it.matches(TIME) }
+        val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
+        val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
+        screen = Rules.classify(labels, live, blocked || truncated, actions)
+        identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) && it.any(Char::isLetter) && !it.matches(TIME) }
             .joinToString("|")
     }
 
@@ -33,21 +52,25 @@ class Feed(root: AccessibilityNodeInfo) {
     }
 
     private fun read(node: AccessibilityNodeInfo, depth: Int, parent: AccessibilityNodeInfo?) {
-        if (++nodes > 450 || depth > 40) {
-            blocked = true
+        if (++nodes > 900 || depth > 65) {
+            truncated = true
             return
         }
-        if (node.isEditable || node.isPassword || node.className?.endsWith("Dialog") == true)
-            blocked = true
         val target = if (node.isClickable && node.isEnabled) node else parent
         if (node.isVisibleToUser) {
+            if (node.isEditable || node.isPassword || node.className?.endsWith("Dialog") == true)
+                blocked = true
             val rect = Rect().also(node::getBoundsInScreen)
             for (text in listOfNotNull(node.text, node.contentDescription)) {
-                val s = text.take(240).toString().trim().lowercase()
+                val s = Rules.normalize(text)
                 if (s.isEmpty()) continue
                 labels.add(s)
                 if (Rules.liveBadge(s, rect.centerY() < bounds.top + bounds.height() / 7)) live = true
-                if (Rules.liked(s)) alreadyLiked = true
+                if (Rules.isComments(s)) comments = target
+                if (Rules.liked(s)) {
+                    alreadyLiked = true
+                    likedTarget = target
+                }
                 val key = Rules.button(s) ?: continue
                 if (target != null && target.isVisibleToUser) {
                     if (key == Action.LIKE && (node.isSelected || target.isSelected ||
@@ -57,12 +80,12 @@ class Feed(root: AccessibilityNodeInfo) {
             }
         }
         for (i in 0 until node.childCount) {
-            if (nodes > 450) break
+            if (truncated) break
             node.getChild(i)?.let { read(it, depth + 1, target) }
         }
     }
 
-    fun click(action: Action): Boolean = !blocked && action !in ambiguous &&
+    fun click(action: Action): Boolean = !blocked && !truncated && action !in ambiguous &&
         !(action == Action.LIKE && alreadyLiked) &&
         targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 

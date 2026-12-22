@@ -41,6 +41,15 @@ class Panel(service: AccessibilityService) {
 
     private lateinit var counter: TextView
     private lateinit var pause: TextView
+    fun waiting(stop: () -> Unit) {
+        layout.removeAllViews()
+        line().apply {
+            item("Жду ленту…")
+            item("Стоп", stop)
+        }
+        if (layout.parent == null) windows.addView(layout, params)
+    }
+
     fun show(toggle: () -> Unit, stop: () -> Unit) {
         layout.removeAllViews()
         val buttons = line()

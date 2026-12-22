@@ -26,6 +26,8 @@ class FeedService : AccessibilityService() {
     private var openedAt = 0L
     private var deadline = 0L
     private var due = 0L
+    private var missingSince = 0L
+    private var waiting = false
     private enum class Step { WATCH, LIKE_SENT, MENU, RETURN, SWIPING, VERIFY }
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
@@ -51,7 +53,9 @@ class FeedService : AccessibilityService() {
         clipboardUntil = 0L
         current = ""
         session = Session(store.minutes * 60000L)
-        deadline = elapsedRealtime() + 10000
+        deadline = elapsedRealtime() + 25000
+        missingSince = 0L
+        waiting = false
         store.prefs.edit().putInt("viewed", 0).apply()
         store.log("Запуск • ${store.minutes} мин")
         schedule(350)
@@ -94,7 +98,7 @@ class FeedService : AccessibilityService() {
         }
         val root = rootInActiveWindow
         if (root == null || root.packageName?.toString() != target) {
-            if (windowId != -1 || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
+            if (waiting || windowId != -1 || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
             return null
         }
         if (windowId != -1 && !menuOpen && root.windowId != windowId) {
@@ -118,10 +122,15 @@ class FeedService : AccessibilityService() {
             return
         }
         val now = elapsedRealtime()
+        if (feed.needsLogin) return stop("Войдите в TikTok и откройте рекомендации")
         if (windowId == -1) {
             if (feed.screen == Screen.UNKNOWN || feed.identity.isBlank()) {
-                if (now < deadline) schedule(400) else stop("Лента не распознана")
-                return
+                if (now >= deadline) return stop("Лента не распознана • ${feed.missing}")
+                if (!waiting) {
+                    waiting = true
+                    panel.waiting { stop("Остановлено вручную") }
+                }
+                return schedule(500)
             }
             windowId = feed.windowId
             openedAt = android.os.SystemClock.uptimeMillis()
@@ -131,8 +140,14 @@ class FeedService : AccessibilityService() {
         s.advance(now)
         if (s.remaining == 0L) return stop("Время истекло")
         panel.refresh(s)
-        if (!menuOpen && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank()))
-            return stop("Лента не распознана")
+        if (!menuOpen && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
+            if (missingSince == 0L) missingSince = now
+            if (feed.obstructed || now - missingSince >= 2000L)
+                return stop("Лента не распознана • ${feed.missing}")
+            if (step == Step.WATCH) current = ""
+            return schedule(300)
+        }
+        missingSince = 0L
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
 
         when (step) {

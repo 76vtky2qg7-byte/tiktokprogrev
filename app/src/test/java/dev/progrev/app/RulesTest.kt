@@ -8,6 +8,30 @@ class RulesTest {
     private fun classify(extra: String = "", live: Boolean = false, blocked: Boolean = false) =
         Rules.classify(feed + extra, live, blocked)
 
+    @Test fun loginIsNotAFeed() {
+        assertTrue(Rules.loginRequired(listOf("log in to tiktok", "use phone / email / username")))
+        assertTrue(Rules.loginRequired(listOf("вход в tiktok")))
+        assertEquals(Screen.UNKNOWN, classify("log in to tiktok"))
+        assertFalse(Rules.loginRequired(listOf("home", "for you")))
+    }
+
+    @Test fun richRussianLabels() {
+        val labels = listOf("Рекомендации, вкладка 2 из 2", "Поставить отметку «Нравится»", "Поделиться видео")
+            .map(Rules::normalize)
+        assertEquals(Screen.FEED, Rules.classify(labels, false, false))
+        assertTrue(Rules.liked(Rules.normalize("Убрать отметку «Нравится», кнопка")))
+        assertEquals(Action.COPY, Rules.button(Rules.normalize("Копировать ссылку, кнопка")))
+    }
+    @Test fun combinedEnglishLabels() {
+        val labels = listOf("Selected, For You, tab", "Button, Like video", "Share, 28 shares").map(Rules::normalize)
+        assertEquals(Screen.FEED, Rules.classify(labels, false, false))
+    }
+    @Test fun noTabsNeedsSeparateActionGroup() {
+        val labels = listOf("нравится", "поделиться", "комментарии")
+        assertEquals(Screen.UNKNOWN, Rules.classify(labels, false, false))
+        assertEquals(Screen.FEED, Rules.classify(labels, false, false, actionGroup = true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(labels, false, true, actionGroup = true))
+    }
     @Test fun russian() = assertEquals(Screen.FEED, classify())
     @Test fun english() = assertEquals(Screen.FEED, Rules.classify(listOf("for you", "like, 12", "share"), false, false))
     @Test fun notEnoughEvidence() = assertEquals(Screen.UNKNOWN, Rules.classify(listOf("лайк", "поделиться"), false, false))
