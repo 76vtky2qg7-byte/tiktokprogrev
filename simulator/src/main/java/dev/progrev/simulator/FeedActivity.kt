@@ -17,6 +17,8 @@ import android.widget.TextView
 class FeedActivity : Activity() {
     private var index = 1
     private var startY = 0f
+    private var startX = 0f
+    private val missedSkips = mutableSetOf<Int>()
     private var frozen = false
     private val variant by lazy { getPreferences(MODE_PRIVATE).getString("variant", "basic") }
     private val rich get() = variant == "rich" || variant == "slow"
@@ -32,16 +34,19 @@ class FeedActivity : Activity() {
     private lateinit var actions: LinearLayout
     private lateinit var photoMarker: TextView
     private lateinit var survey: LinearLayout
+    private lateinit var liveGroup: LinearLayout
+    private val groupLivePage get() = variant == "photos" && index % 6 == 4
     private val surveyPage get() = variant == "photos" && index % 6 == 5
     private val photoPage get() = variant == "photos" && index % 6 in 2..3
     private val livePage get() = if (variant == "photos") index % 6 == 4 else index % 3 == 2
 
     private fun drawPage() {
-        title.text = if (surveyPage) "Это видео слишком похоже на рекламу?" else if (photoPage) "Фотопост №$index" else if (livePage) "LIVE" else "Ролик №$index"
-        photoMarker.text = if (index % 6 == 2) "Фото 1 из 5" else "Photo mode"
+        title.text = if (surveyPage) "Это видео слишком похоже на рекламу?" else if (photoPage) "Фотопост №$index" else if (groupLivePage) "Все в сборе!" else if (livePage) "LIVE" else "Ролик №$index"
+        photoMarker.text = if (index % 6 == 2) "Фото, 1 из 5" else "Photo mode"
         photoMarker.visibility = if (photoPage) View.VISIBLE else View.GONE
         survey.visibility = if (surveyPage) View.VISIBLE else View.GONE
-        actions.visibility = if (surveyPage || (photoPage && index % 6 == 2)) View.GONE else View.VISIBLE
+        liveGroup.visibility = if (groupLivePage) View.VISIBLE else View.GONE
+        actions.visibility = if (surveyPage || groupLivePage || (photoPage && index % 6 == 2)) View.GONE else View.VISIBLE
         title.setBackgroundColor(Color.parseColor(when (index % 3) {
             1 -> "#204066"
             2 -> "#702245"
@@ -67,9 +72,16 @@ class FeedActivity : Activity() {
             textSize = 34f
             setTextColor(Color.WHITE)
         }
-        page.addView(title, LinearLayout.LayoutParams(-1, 0, 1f))
         photoMarker = TextView(this).apply { gravity = Gravity.CENTER; textSize = 18f }
         page.addView(photoMarker)
+        page.addView(title, LinearLayout.LayoutParams(-1, 0, 1f))
+        liveGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            for (name in listOf("Ведущий", "Запросить", "Нажмите для просмотра", "Репост подписчикам")) {
+                addView(TextView(context).apply { text = name; textSize = 18f; gravity = Gravity.CENTER })
+            }
+        }
+        page.addView(liveGroup)
         fun row() = LinearLayout(this).also { page.addView(it) }
         fun LinearLayout.button(name: String, run: () -> Unit): Button {
             val btn = Button(context).apply {
@@ -147,8 +159,15 @@ class FeedActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
-        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage) .60f else .25f)) {
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            startY = event.y
+            startX = event.x
+        }
+        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage || livePage) .60f else .25f)) {
+            if (variant == "photos" && (index == 2 || index == 4) && missedSkips.add(index)) {
+                Log.i("TestFeed", "swipe-missed=$index x=$startX")
+                return true
+            }
             Log.i("TestFeed", "swipe=$index")
             if (!frozen) {
                 index++

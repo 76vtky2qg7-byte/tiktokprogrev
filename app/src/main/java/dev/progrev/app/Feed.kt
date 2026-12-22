@@ -43,12 +43,13 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     init {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
-        val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
+        val actions = null !in group && group.size == 3 && Action.LIKE !in ambiguous && Action.SHARE !in ambiguous
         screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photo)
         val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.saved(it) && !Rules.isComments(it) &&
             (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
         identity = when (screen) {
+            Screen.LIVE -> "LIVE|$contentIdentity"
             Screen.PHOTO -> "PHOTO|$contentIdentity"
             Screen.SURVEY -> "SURVEY|$contentIdentity"
             else -> contentIdentity

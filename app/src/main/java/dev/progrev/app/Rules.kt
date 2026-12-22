@@ -77,8 +77,22 @@ object Rules {
         return send && yes && no && (question || (partial && unsure))
     }
 
-    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY
-    fun skipOnly(screen: Screen) = longSkip(screen) || screen == Screen.LIVE
+    private fun previewLabel(label: String, prefix: String): Boolean =
+        label == prefix || label.startsWith("$prefix,") || label.startsWith("$prefix.") ||
+            label.startsWith("$prefix:") || label.startsWith("$prefix ·")
+
+    fun groupLive(labels: List<String>): Boolean {
+        val preview = labels.any { label ->
+            listOf("нажмите для просмотра", "tap to watch", "tap to view", "tap to join").any { previewLabel(label, it) }
+        }
+        val host = labels.any { previewLabel(it, "ведущий") || previewLabel(it, "host") }
+        val invite = labels.any { previewLabel(it, "запросить") || previewLabel(it, "invite") }
+        val liveStatus = labels.any { label -> listOf("сейчас в эфире", "в прямом эфире", "live now").any { previewLabel(label, it) } }
+        return (preview && (liveStatus || host || invite)) || (host && invite)
+    }
+
+    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
+    fun skipOnly(screen: Screen) = longSkip(screen)
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
@@ -87,7 +101,7 @@ object Rules {
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
         if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
-        if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
+        if (liveBadge || groupLive(labels)) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
@@ -95,14 +109,16 @@ object Rules {
     }
 
     fun photoBadge(label: String, outsideContent: Boolean): Boolean =
-        !outsideContent && (photo.matches(label) || photoPosition.matches(label))
+        photoPosition.matches(label) || (!outsideContent && photo.matches(label)) ||
+            label in setOf("режим фото", "фотопубликация", "photo mode", "photo post", "photo slideshow", "photo carousel", "image carousel")
 
-    data class SwipeSpec(val start: Float, val end: Float, val duration: Long)
-    fun swipeSpec(screen: Screen) = if (longSkip(screen))
-        SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
+    data class SwipeSpec(val start: Float, val end: Float, val duration: Long, val x: Float = .5f)
+    fun swipeSpec(screen: Screen, retry: Int = 0) = if (longSkip(screen))
+        SwipeSpec(.85f, .13f, 500L, when (retry) { 1 -> .60f; 2 -> .25f; else -> .38f })
+        else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
-        val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
+        val name = live.firstOrNull { previewLabel(label, it) } ?: return false
         return !(inHeader && name == "live")
     }
 }

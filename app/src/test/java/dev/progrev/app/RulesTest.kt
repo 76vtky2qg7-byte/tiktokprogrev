@@ -168,7 +168,7 @@ class RulesTest {
         assertTrue(photo.start - photo.end > video.start - video.end)
         assertTrue(photo.duration >= video.duration)
         assertTrue(photo.start < 1f && photo.end > 0f)
-        assertEquals(video, Rules.swipeSpec(Screen.LIVE))
+        assertEquals(photo, Rules.swipeSpec(Screen.LIVE))
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))
         assertEquals(0, s.viewed)
@@ -249,4 +249,31 @@ class RulesTest {
         assertNull(Rules.button("удалить из избранного"))
     }
 
+    @Test fun groupLivePreviewWithoutVideoButtons() {
+        val labels = listOf("Рекомендации", "Ведущий", "Запросить", "Нажмите для просмотра",
+            "Репост подписчикам").map(Rules::normalize)
+        assertEquals(Screen.LIVE, Rules.classify(labels, false, false))
+        assertEquals(Screen.LIVE, Rules.classify(labels.drop(1), false, false, knownFeedWindow = true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(labels.drop(1), false, false))
+        assertEquals(Screen.UNKNOWN, Rules.classify(labels, false, true))
+        assertEquals(Screen.ERROR, Rules.classify(labels + "captcha", false, false))
+        assertEquals(Screen.FEED, Rules.classify(feed + "нажмите для просмотра", false, false))
+    }
+
+    @Test fun numberedPhotosAtScreenEdgeAreRecognized() {
+        for (label in listOf("Фото, 2 из 5", "Слайд 1 из 4", "Photo 3 of 6", "Photo, 1/5")) {
+            assertTrue(label, Rules.photoBadge(Rules.normalize(label), true))
+        }
+        assertFalse(Rules.photoBadge("фото", true))
+        assertFalse(Rules.photoBadge("12/20", true))
+        assertFalse(Rules.photoBadge("фото профиля", true))
+    }
+
+    @Test fun liveSkipIsLongEnoughForGroupTiles() {
+        assertTrue(Rules.longSkip(Screen.LIVE))
+        val swipe = Rules.swipeSpec(Screen.LIVE)
+        assertTrue(swipe.start - swipe.end >= .60f)
+        assertNotEquals(swipe.x, Rules.swipeSpec(Screen.LIVE, 1).x)
+        assertNotEquals(Rules.swipeSpec(Screen.LIVE, 1).x, Rules.swipeSpec(Screen.LIVE, 2).x)
+    }
 }

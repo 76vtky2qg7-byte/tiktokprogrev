@@ -199,6 +199,12 @@ class FeedService : AccessibilityService() {
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
 
         val wait = pace.waitTime(now)
+        if (step in setOf(Step.WATCH, Step.SAVE, Step.SHARE, Step.RETURN) &&
+            Rules.skipOnly(feed.screen) && feed.windowId == windowId && (!menuOpen || !feed.canCopy)) {
+            current = feed.identity
+            skipRetries = 0
+            return swipe(feed, s)
+        }
         if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
             return schedule(minOf(500L, wait))
 
@@ -211,7 +217,7 @@ class FeedService : AccessibilityService() {
                         if (wait > 0L) return schedule(wait)
                         skipRetries++
                         swipe(feed, s)
-                    } else stop("Смена публикации не подтверждена")
+                    } else stop("Смена публикации не подтверждена • ${from.name}")
                     return
                 }
                 store.prefs.edit().putInt("viewed", s.viewed).apply()
@@ -226,6 +232,7 @@ class FeedService : AccessibilityService() {
                 current = ""
                 step = Step.WATCH
                 if (s.paused) return schedule(800)
+                if (Rules.skipOnly(feed.screen)) return schedule(350)
                 if (wait > 0L) return schedule(minOf(500L, wait))
             }
             Step.MENU -> {
@@ -322,10 +329,11 @@ class FeedService : AccessibilityService() {
     private fun swipe(feed: Feed, s: Session, source: Screen = feed.screen) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
-        val spec = Rules.swipeSpec(source)
+        val spec = Rules.swipeSpec(source, skipRetries)
+        val x = b.left + b.width() * spec.x
         val path = Path().apply {
-            moveTo(b.exactCenterX(), b.top + b.height() * spec.start)
-            lineTo(b.exactCenterX(), b.top + b.height() * spec.end)
+            moveTo(x, b.top + b.height() * spec.start)
+            lineTo(x, b.top + b.height() * spec.end)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, spec.duration)).build()

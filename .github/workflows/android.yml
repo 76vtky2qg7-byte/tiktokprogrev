@@ -28,7 +28,7 @@ jobs:
         with:
           name: reports
           path: app/build/reports/
-      - name: Test photo and survey skips in isolated Android emulator
+      - name: Test photo, group LIVE, survey and cooldown in isolated Android emulator
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -98,7 +98,8 @@ jobs:
           expected = [(action, str(i)) for i in range(1, 7)
                       for action in (("liked", "share", "copied", "swipe") if i in (1,6) else ("swipe",))]
           assert steps[:len(expected)] == expected, (expected, steps)
-          print("SURVEY SMOKE PASS: photo posts and survey skipped using long swipe; no answer sent; videos before and after reached.")
+          assert "swipe-missed=2" in log and "swipe-missed=4" in log, log
+          print("SKIP SMOKE PASS: edge photo markers, group LIVE, intercepted swipes recovered, survey unanswered and normal videos reached.")
           PY
           adb shell am force-stop dev.progrev.app
           adb shell am force-stop com.zhiliaoapp.musically
