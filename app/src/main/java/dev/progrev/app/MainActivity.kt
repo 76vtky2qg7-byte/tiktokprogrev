@@ -121,13 +121,13 @@ class MainActivity : Activity() {
             high = slider("Просмотр до", "high", store.high, 60, "с") {
                 if (it < low.progress) low.progress = it
             }
-            slider("Длительность (до 12 ч)", "minutes", store.minutes, ScreenCatalog.maxMinutes, "мин") {}
+            slider("Длительность (до 12 ч)", "minutes", store.minutes, Rules.maxMinutes, "мин") {}
             put(Switch(context).apply {
-                text = "Случайные действия после лайка"
+                text = "Случайное сохранение в избранное"
                 setTextColor(ink)
                 textSize = 16f
                 minHeight = dp(48)
-                isChecked = store.randomActions
+                isChecked = store.randomFavorites
                 setOnCheckedChangeListener { _, checked ->
                     store.prefs.edit().putBoolean("randomFavorites", checked).apply()
                 }

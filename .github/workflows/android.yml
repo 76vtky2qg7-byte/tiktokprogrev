@@ -4,17 +4,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      run_emulator:
-        description: 'Запустить дополнительные сценарии на Android Emulator'
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 32
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,9 +28,8 @@ jobs:
         with:
           name: reports
           path: app/build/reports/
-      - name: Test photo, group LIVE, survey and cooldown in isolated Android emulator
-        if: github.event_name == 'workflow_dispatch' && inputs.run_emulator
-        timeout-minutes: 19
+      - name: Test photo and survey skips in isolated Android emulator
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           sudo chmod 666 /dev/kvm
@@ -90,9 +84,6 @@ jobs:
             echo 'Start button not found; inspect survey-diag artifact'
             exit 1
           fi
-          toggle=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; n=next(n for n in E.parse(sys.argv[1]).iter("node") if n.get("class")=="android.widget.Switch"); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print(n.get("checked"),(a+c)//2,(b+d)//2)' "$RUNNER_TEMP/survey-diag/window.xml")
-          read -r checked tx ty <<< "$toggle"
-          if [ "$checked" = true ]; then adb shell input tap "$tx" "$ty"; fi
           adb shell input tap "$x" "$y"
           for i in $(seq 1 65); do
             adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/photo-smoke.log"
@@ -107,8 +98,8 @@ jobs:
           expected = [(action, str(i)) for i in range(1, 7)
                       for action in (("liked", "share", "copied", "swipe") if i in (1,6) else ("swipe",))]
           assert steps[:len(expected)] == expected, (expected, steps)
-          assert "swipe-missed=2" in log and "swipe-missed=4" in log, log
-          print("SKIP SMOKE PASS: edge photo markers, group LIVE, intercepted swipes recovered, survey unanswered and normal videos reached.")
+          assert "live-gesture-intercepted=4" in log, log
+          print("ROLLBACK SMOKE PASS: photos, group LIVE (intercepted gesture), survey, and regular videos.")
           PY
           adb shell am force-stop dev.progrev.app
           adb shell am force-stop com.zhiliaoapp.musically
@@ -152,53 +143,8 @@ jobs:
           assert entries[6][0]-entries[5][0] >= 0.95, entries
           print("PACE SMOKE PASS: 30-second rest; no repeated action on limited video; paced actions; favorites disabled.")
           PY
-          adb shell am force-stop dev.progrev.app
-          adb shell am force-stop com.zhiliaoapp.musically
-          adb shell am start -W -n com.zhiliaoapp.musically/dev.progrev.simulator.FeedActivity --es variant catalog
-          adb shell am force-stop com.zhiliaoapp.musically
-          adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
-          adb shell settings put secure accessibility_enabled 1
-          adb logcat -c
-          ready=0
-          for i in $(seq 1 8); do
-            adb shell am start -W -n dev.progrev.app/.MainActivity
-            sleep 2
-            adb shell uiautomator dump /sdcard/catalog-window.xml
-            adb pull /sdcard/catalog-window.xml "$RUNNER_TEMP/survey-diag/catalog-window.xml"
-            if coords=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; nodes=list(E.parse(sys.argv[1]).iter("node")); n=next((n for n in nodes if "Запустить автоцикл" in n.get("text","")),None); assert n is not None; a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+c)//2,(b+d)//2)' "$RUNNER_TEMP/survey-diag/catalog-window.xml"); then
-              read -r x y <<< "$coords"
-              ready=1
-              break
-            fi
-            adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
-            adb shell settings put secure accessibility_enabled 1
-          done
-          test "$ready" = 1
-          adb shell input tap "$x" "$y"
-          for i in $(seq 1 100); do
-            adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/catalog-smoke.log"
-            if grep -q 'page=12$' "$RUNNER_TEMP/catalog-smoke.log"; then break; fi
-            sleep 2
-          done
-          sleep 5
-          adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/catalog-smoke.log"
-          cat "$RUNNER_TEMP/catalog-smoke.log"
-          python3 - "$RUNNER_TEMP/catalog-smoke.log" <<'PY'
-          import re, sys
-          log = open(sys.argv[1], encoding="utf-8").read()
-          steps = [(a,int(i)) for a,i in re.findall(r"\b(liked|share|copied|swipe|favorite|prompt-declined|network-retry|forbidden)=(\d+)", log)]
-          expected = [("swipe",i) for i in range(1,7)] + [
-              ("prompt-declined",7), ("liked",7), ("share",7), ("copied",7), ("swipe",7),
-              ("network-retry",8), ("liked",8), ("share",8), ("copied",8), ("swipe",8),
-              ("liked",9),
-              ("liked",10), ("share",10), ("copied",10),
-              ("liked",11), ("share",11), ("copied",11), ("swipe",11)]
-          assert steps == expected, (expected, steps)
-          assert "page=12" in log, log
-          print("CATALOG SMOKE PASS: skips, prompt, retry, video changes after like and copy, account block untouched.")
-          PY
       - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_emulator
+        if: always()
         with:
           name: emulator-diagnostics
           path: ${{ runner.temp }}/survey-diag/

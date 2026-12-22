@@ -2,7 +2,6 @@ package dev.progrev.app
 
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.random.Random
 
 class RulesTest {
     private val feed = listOf("рекомендации", "лайк", "поделиться")
@@ -63,7 +62,7 @@ class RulesTest {
     @Test fun russian() = assertEquals(Screen.FEED, classify())
     @Test fun english() = assertEquals(Screen.FEED, Rules.classify(listOf("for you", "like, 12", "share"), false, false))
     @Test fun notEnoughEvidence() = assertEquals(Screen.UNKNOWN, Rules.classify(listOf("лайк", "поделиться"), false, false))
-    @Test fun networkWaitOverridesLive() = assertEquals(Screen.WAIT, classify("ошибка сети", live = true))
+    @Test fun errorOverridesLive() = assertEquals(Screen.ERROR, classify("ошибка сети", live = true))
     @Test fun inputStops() = assertEquals(Screen.UNKNOWN, classify(blocked = true))
     @Test fun dialogStops() = assertEquals(Screen.UNKNOWN, classify("закрыть"))
     @Test fun liveBadge() = assertEquals(Screen.LIVE, classify(live = Rules.liveBadge("live", false)))
@@ -169,7 +168,7 @@ class RulesTest {
         assertTrue(photo.start - photo.end > video.start - video.end)
         assertTrue(photo.duration >= video.duration)
         assertTrue(photo.start < 1f && photo.end > 0f)
-        assertEquals(photo, Rules.swipeSpec(Screen.LIVE))
+        assertTrue(Rules.swipeSpec(Screen.LIVE).start - Rules.swipeSpec(Screen.LIVE).end > video.start - video.end)
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))
         assertEquals(0, s.viewed)
@@ -224,7 +223,7 @@ class RulesTest {
         assertEquals(0L, pace.waitTime(1000L))
         pace.acted(1000L)
         assertTrue(pace.waitTime(1000L) in 1000L..2500L)
-        assertEquals(0L, pace.waitTime(5000L))
+        assertEquals(0L, pace.waitTime(3500L))
         assertTrue(pace.warned(5100L))
         assertEquals(30000L, pace.restTime(5100L))
         assertFalse(pace.warned(6000L))
@@ -234,44 +233,11 @@ class RulesTest {
         assertEquals(30000L, pace.waitTime(35100L))
     }
 
-    @Test fun delayIsSampledOncePerCommand() {
-        val pace = ActionPacer(Random(517))
-        val delays = (1..200).map {
-            val now = it * 3000L
-            pace.acted(now)
-            val delay = pace.waitTime(now)
-            assertTrue(delay in 1000L..2500L)
-            assertEquals(delay - 600L, pace.waitTime(now + 600L))
-            assertEquals(0L, pace.waitTime(now + delay))
-            delay
-        }
-        assertTrue(delays.toSet().size > 1)
-    }
-
-    @Test fun threePlansAndCopyOnlySwitch() {
-        val random = Random(42)
-        val plans = List(100) { Rules.afterLike(true, random) }
-        assertEquals(setOf(false to true, true to false, true to true),
-            plans.map { it.save to it.copy }.toSet())
-        repeat(10) { assertEquals(AfterLike.COPY, Rules.afterLike(false, random)) }
+    @Test fun favoriteSelectionIsOptIn() {
+        assertFalse((0..4).any { Rules.chooseFavorite(false, it) })
+        assertEquals(1, (0..4).count { Rules.chooseFavorite(true, it) })
         assertTrue(Rules.saved("remove from favorites"))
         assertTrue(Rules.saved("удалить из избранного"))
-    }
-
-    @Test fun shareSheetCanBeActiveOrFocusedInTheSameApp() {
-        assertEquals(WindowChoice.FOCUSED, Rules.shareWindow(4, 4, 7, "app", "app", true))
-        assertEquals(WindowChoice.ACTIVE, Rules.shareWindow(4, 7, 4, "app", "app", true))
-    }
-
-    @Test fun closingOrAmbiguousSheetWaitsWithoutClicking() {
-        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 4, 7, "app", "app", false))
-        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 7, 8, "app", "app", true))
-        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 4, 7, null, "app", true))
-    }
-
-    @Test fun foreignFocusAlwaysStops() {
-        for (opening in listOf(true, false))
-            assertEquals(WindowChoice.STOP, Rules.shareWindow(4, 4, 7, "other", "app", opening))
     }
 
     @Test fun favoriteOnlyNotDownloadOrRemove() {
@@ -283,139 +249,32 @@ class RulesTest {
         assertNull(Rules.button("удалить из избранного"))
     }
 
-    @Test fun groupLivePreviewWithoutVideoButtons() {
-        val labels = listOf("Рекомендации", "Ведущий", "Запросить", "Нажмите для просмотра",
-            "Репост подписчикам").map(Rules::normalize)
-        assertEquals(Screen.LIVE, Rules.classify(labels, false, false))
-        assertEquals(Screen.LIVE, Rules.classify(labels.drop(1), false, false, knownFeedWindow = true))
-        assertEquals(Screen.UNKNOWN, Rules.classify(labels.drop(1), false, false))
-        assertEquals(Screen.UNKNOWN, Rules.classify(labels, false, true))
-        assertEquals(Screen.ERROR, Rules.classify(labels + "captcha", false, false))
-        assertEquals(Screen.FEED, Rules.classify(feed + "нажмите для просмотра", false, false))
-    }
-
-    @Test fun numberedPhotosAtScreenEdgeAreRecognized() {
-        for (label in listOf("Фото, 2 из 5", "Слайд 1 из 4", "Photo 3 of 6", "Photo, 1/5")) {
-            assertTrue(label, Rules.photoBadge(Rules.normalize(label), true))
-        }
-        assertFalse(Rules.photoBadge("фото", true))
-        assertFalse(Rules.photoBadge("12/20", true))
-        assertFalse(Rules.photoBadge("фото профиля", true))
-    }
-
-    @Test fun liveSkipIsLongEnoughForGroupTiles() {
+    @Test fun groupLivePreviewIsNotARegularVideo() {
+        val group = listOf("Ведущий", "Запросить", "Нажмите для просмотра").map(Rules::normalize)
+        assertEquals(Screen.LIVE, Rules.classify(feed + group, false, false))
+        assertEquals(Screen.LIVE, Rules.classify(group, false, false, knownFeedWindow = true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(group, false, true, knownFeedWindow = true))
+        assertEquals(Screen.FEED, Rules.classify(feed + "ведущий", false, false))
+        assertTrue(Rules.liveBadge("сейчас в эфире. нажмите для просмотра", false))
         assertTrue(Rules.longSkip(Screen.LIVE))
-        val swipe = Rules.swipeSpec(Screen.LIVE)
-        assertTrue(swipe.start - swipe.end >= .60f)
-        assertNotEquals(swipe.x, Rules.swipeSpec(Screen.LIVE, 1).x)
-        assertNotEquals(Rules.swipeSpec(Screen.LIVE, 1).x, Rules.swipeSpec(Screen.LIVE, 2).x)
     }
-    @Test fun catalogRecognizesFeedCardsWithoutEngagement() {
-        val cases = listOf(
-            listOf("Реклама", "Перейти на сайт"),
-            listOf("Sponsored", "Shop now"),
-            listOf("Платное партнёрство"),
-            listOf("People you may know", "Follow"),
-            listOf("Возможно, вы знакомы", "Подписаться"),
-            listOf("Смотреть историю"),
-            listOf("This video may be disturbing"),
-            listOf("Видео недоступно"),
-            listOf("Video unavailable"),
-            listOf("Gesponsert", "Jetzt einkaufen"),
-            listOf("Sponsrad", "Handla nu"),
-            listOf("Maksettu kumppanuus")
-        )
-        for (labels in cases) assertEquals(labels.toString(), "SKIP",
-            Rules.classify((feed + labels).map(Rules::normalize), false, false).name)
-        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("sponsored"), false, false))
-        assertEquals(Screen.FEED, Rules.classify(feed + "сегодня видел рекламу", false, false))
-    }
-
-    @Test fun catalogKeepsAccountAndSystemWarningsManual() {
-        for (notice in listOf("Your account is temporarily suspended", "Подтвердите возраст",
-            "Enter your passcode", "Достигнут лимит экранного времени", "Time to take a break?",
-            "Sleep reminder", "Services not available in your country or region",
-            "Accept the terms of service", "Your account has been banned", "Allow access to contacts",
-            "Введите код подтверждения", "Bekräfta din ålder")) {
-            assertEquals(notice, "HOLD", Rules.classify(feed + Rules.normalize(notice), false, true).name)
+    @Test fun commandsStayWithinRequestedPacingRange() {
+        repeat(200) {
+            val pace = ActionPacer()
+            pace.acted(10000)
+            assertTrue(pace.waitTime(10000) in 1000L..2500L)
+            assertEquals(0L, pace.waitTime(12500))
         }
     }
-
-    @Test fun catalogWaitsForTransientScreens() {
-        for (notice in listOf("No network connection", "Нет подключения к интернету", "Загрузка…",
-            "Keine Internetverbindung", "Ingen internetanslutning", "Ei internetyhteyttä")) {
-            assertEquals(notice, "WAIT", Rules.classify(feed + Rules.normalize(notice), false, false).name)
-        }
-        assertEquals(Screen.ERROR, Rules.classify(feed + "captcha", false, false))
-    }
-
-    @Test fun optionalPromptNeedsSpecificTitleAndDecline() {
-        assertEquals("PROMPT", Rules.classify(listOf("Sync your contacts", "Not now").map(Rules::normalize), false, true,
-            knownFeedWindow = true).name)
-        assertEquals("PROMPT", Rules.classify(listOf("Включите уведомления", "Не сейчас").map(Rules::normalize), false, true,
-            knownFeedWindow = true).name)
-        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("не сейчас"), false, true))
-        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("sync your contacts", "allow"), false, true))
-        assertEquals("HOLD", Rules.classify(listOf("Enter your passcode", "Not now").map(Rules::normalize), false, true).name)
-        assertEquals("DISMISS", Rules.button("не сейчас")?.name)
-        assertNull(Rules.button("разрешить"))
-    }
-
-    @Test fun photoCounterAndSessionDurationBoundaries() {
-        assertTrue(ScreenCatalog.photoCounter("2/7", true))
-        assertFalse(ScreenCatalog.photoCounter("2/7", false))
-        assertFalse(ScreenCatalog.photoCounter("8/7", true))
-        assertFalse(ScreenCatalog.photoCounter("0/8", true))
-        assertFalse(ScreenCatalog.photoCounter("1:07", true))
-        assertEquals(720, ScreenCatalog.sessionMinutes(721))
-        assertEquals(1, ScreenCatalog.sessionMinutes(0))
-        val session = Session(720 * 60000L)
-        session.advance(1000L)
-        session.advance(1000L + 12 * 60 * 60000L)
-        assertEquals(0L, session.remaining)
-    }
-
-    @Test fun localizedNavigationAndPhotoPosts() {
-        assertEquals(Screen.FEED, Rules.classify(listOf("för dig", "gilla", "dela"), false, false))
-        assertEquals(Screen.FEED, Rules.classify(listOf("sinulle", "tykkää", "jaa"), false, false))
-        assertEquals(Screen.PHOTO, Rules.classify(listOf("für dich", "foto-modus"), false, false))
-        assertEquals(Screen.LIVE, Rules.classify(listOf("för dig", "live nu"), false, false))
-    }
-
-    @Test fun localizedControlsAndStatusSuffixes() {
-        for (like in listOf("J'aime", "J’aime")) {
-            assertEquals(Action.LIKE, Rules.button(Rules.normalize(like)))
-        }
-        assertTrue(Rules.liked("video liked, button"))
-        assertTrue(Rules.liked("вам понравилось это видео. число лайков: 4"))
-        assertFalse(Rules.liked("video liked by friends"))
-        assertEquals(Screen.LIMIT, classify(Rules.normalize("You're going too fast")))
-        assertEquals(Screen.HOLD, classify("подтвердите, что вы не робот!"))
-        assertEquals(Screen.SKIP, classify("sponsored · brand"))
-        assertEquals(Screen.FEED, classify("sponsored by friends"))
-    }
-
-    @Test fun promptActionsRequireUnambiguousLabels() {
-        assertNull(Rules.button("skip: allow contacts"))
-        assertNull(Rules.button("повторить: отправить сообщение"))
-        assertFalse(ScreenCatalog.optionalPrompt(listOf("sync contacts", "skip: allow contacts")))
-        assertEquals(Action.DISMISS, Rules.button("нет, спасибо"))
-        assertEquals(Action.RETRY, Rules.button("try again"))
-    }
-
-    @Test fun androidButtonSuffixesKeepPromptAndRetryActions() {
-        val prompt = listOf("Синхронизация контактов", "Нет, спасибо, кнопка").map(Rules::normalize)
-        assertEquals(Screen.PROMPT, Rules.classify(feed + prompt, false, false))
-        assertEquals(Action.DISMISS, Rules.button(prompt.last()))
-        assertEquals(Action.RETRY, Rules.button(Rules.normalize("Try again, Button")))
-        assertNull(Rules.button("try again, send message, button"))
-        assertNull(Rules.button("не сейчас, разрешить доступ, кнопка"))
-    }
-
-    @Test fun manualWarningsOverrideOptionalActions() {
-        for (warning in listOf("подтвердите возраст", "введите пароль", "allow access to contacts")) {
-            val labels = feed + listOf(warning, "sync contacts", "not now, button", "try again", "network error")
-            assertEquals(Screen.HOLD, Rules.classify(labels, false, false))
-        }
+    @Test fun twelveHourSessionDoesNotOverflow() {
+        assertEquals(720, Rules.sessionMinutes(720))
+        assertEquals(720, Rules.sessionMinutes(721))
+        assertEquals(1, Rules.sessionMinutes(0))
+        val s = Session(Rules.maxMinutes * 60000L)
+        s.advance(100)
+        s.advance(100 + 719 * 60000L)
+        assertEquals(60000L, s.remaining)
+        s.advance(100 + 720 * 60000L)
+        assertEquals(0L, s.remaining)
     }
 }

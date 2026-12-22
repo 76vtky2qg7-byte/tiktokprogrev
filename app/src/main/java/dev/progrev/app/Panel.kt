@@ -58,10 +58,10 @@ class Panel(service: AccessibilityService) {
         buttons.item("Стоп", stop)
         if (layout.parent == null) windows.addView(layout, params)
     }
-    fun refresh(session: Session, restMs: Long = 0L, status: String? = null) {
+    fun refresh(session: Session, restMs: Long = 0L) {
         if (!::counter.isInitialized) return
         val sec = (session.remaining + 999) / 1000
-        counter.text = status ?: if (restMs > 0L) "Перерыв ${(restMs + 999) / 1000} с" else
+        counter.text = if (restMs > 0L) "Перерыв ${(restMs + 999) / 1000} с" else
             layout.context.getString(R.string.counter, session.viewed, sec / 3600, (sec / 60) % 60, sec % 60)
         pause.text = if (session.paused) "Продолжить" else "Пауза"
     }

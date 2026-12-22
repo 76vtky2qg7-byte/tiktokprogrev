@@ -11,7 +11,6 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val ambiguous = mutableSetOf<Action>()
     private val ancestors = ArrayList<AccessibilityNodeInfo>()
     private var blocked = false
-    private var sensitiveInput = false
     private var live = false
     private var photo = false
     private var nodes = 0
@@ -35,29 +34,23 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     }
     var alreadyLiked = false
         private set
-    val canShare get() = screen == Screen.FEED && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
-    val canCopy get() = screen in setOf(Screen.FEED, Screen.UNKNOWN) && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
+    val canShare get() = screen != Screen.SURVEY && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
+    val canCopy get() = screen != Screen.SURVEY && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val canSave get() = screen == Screen.FEED && !alreadySaved && Action.SAVE in targets && Action.SAVE !in ambiguous && !obstructed && !truncated
-    val canDismiss get() = screen == Screen.PROMPT && Action.DISMISS in targets && Action.DISMISS !in ambiguous && !sensitiveInput && !truncated
-    val canRetry get() = screen == Screen.WAIT && ScreenCatalog.networkError(labels) && Action.RETRY in targets && Action.RETRY !in ambiguous && !sensitiveInput && !truncated
-    val manualReason get() = ScreenCatalog.manual(labels)
-    val cardReason get() = ScreenCatalog.card(labels)
     val screen: Screen
     val identity: String
 
     init {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
-        val actions = null !in group && group.size == 3 && Action.LIKE !in ambiguous && Action.SHARE !in ambiguous
+        val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
         screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photo)
         val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.saved(it) && !Rules.isComments(it) &&
             (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
         identity = when (screen) {
-            Screen.LIVE -> "LIVE|$contentIdentity"
             Screen.PHOTO -> "PHOTO|$contentIdentity"
             Screen.SURVEY -> "SURVEY|$contentIdentity"
-            Screen.SKIP -> "SKIP|$contentIdentity"
             else -> contentIdentity
         }
     }
@@ -76,8 +69,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         }
         val target = if (node.isClickable && node.isEnabled) node else parent
         if (node.isVisibleToUser) {
-            if (node.isEditable || node.isPassword) sensitiveInput = true
-            if (sensitiveInput || node.className?.endsWith("Dialog") == true) blocked = true
+            if (node.isEditable || node.isPassword || node.className?.endsWith("Dialog") == true)
+                blocked = true
             val rect = Rect().also(node::getBoundsInScreen)
             for (text in listOfNotNull(node.text, node.contentDescription)) {
                 val s = Rules.normalize(text)
@@ -86,9 +79,6 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
                 if (Rules.liveBadge(s, rect.centerY() < bounds.top + bounds.height() / 7)) live = true
                 if (Rules.photoBadge(s, rect.centerY() < bounds.top + bounds.height() / 7 ||
                         rect.centerY() > bounds.bottom - bounds.height() / 12)) photo = true
-                if (ScreenCatalog.photoCounter(s, rect.centerX() > bounds.left + bounds.width() * .63f &&
-                        rect.centerY() > bounds.top + bounds.height() * .10f &&
-                        rect.centerY() < bounds.top + bounds.height() * .40f)) photo = true
                 if (Rules.isComments(s)) comments = target
                 if (Rules.liked(s)) {
                     alreadyLiked = true
@@ -114,18 +104,10 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         ancestors.removeAt(ancestors.lastIndex)
     }
 
-    fun click(action: Action): Boolean {
-        val safe = when (action) {
-            Action.DISMISS -> canDismiss
-            Action.RETRY -> canRetry
-            Action.LIKE -> screen == Screen.FEED && !alreadyLiked && !obstructed
-            Action.SHARE -> canShare
-            Action.COPY -> canCopy
-            Action.SAVE -> canSave
-        }
-        return safe && !sensitiveInput && !truncated && action !in ambiguous &&
-            targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-    }
+    fun click(action: Action): Boolean = screen !in setOf(Screen.SURVEY, Screen.ERROR, Screen.LIMIT) && !blocked && !truncated && action !in ambiguous &&
+        !(action == Action.LIKE && alreadyLiked) &&
+        !(action == Action.SAVE && !canSave) &&
+        targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 
     companion object {
         private val COUNT = Regex("[\\d., ]+(k|m|b|тыс|млн|млрд)\\.?")
