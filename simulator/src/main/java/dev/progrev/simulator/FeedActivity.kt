@@ -27,6 +27,7 @@ class FeedActivity : Activity() {
     }
     private lateinit var title: TextView
     private lateinit var like: Button
+    private lateinit var favorite: Button
     private lateinit var likeGroup: LinearLayout
     private lateinit var actions: LinearLayout
     private lateinit var photoMarker: TextView
@@ -48,6 +49,7 @@ class FeedActivity : Activity() {
         }))
         like.text = if (index == 4) likedLabel else if (rich) "Поставить отметку «Нравится»" else "Лайк"
         likeGroup.contentDescription = if (rich && index != 4) "Like video. 171.0K likes" else null
+        favorite.text = "Добавить в избранное"
         Log.i("TestFeed", "page=$index")
     }
 
@@ -87,9 +89,20 @@ class FeedActivity : Activity() {
                     likeGroup.contentDescription = null
                 }
                 Log.i("TestFeed", "liked=$index")
+                if (variant == "limit" && index == 1) {
+                    title.text = "Вы нажимаете слишком быстро, сделайте передышку"
+                    Log.i("TestFeed", "speed-warning=$index")
+                    title.postDelayed({
+                        if (index == 1) title.text = "Ролик №$index"
+                    }, 5000L)
+                }
             }
             like = likeGroup.button("Лайк") { likeCurrent() }
             if (rich) likeGroup.setOnClickListener { likeCurrent() }
+            favorite = button("Добавить в избранное") {
+                favorite.text = "Удалить из избранного"
+                Log.i("TestFeed", "favorite=$index")
+            }
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 val dialog = AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")

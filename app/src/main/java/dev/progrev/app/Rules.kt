@@ -1,7 +1,7 @@
 package dev.progrev.app
 
-enum class Screen { FEED, PHOTO, LIVE, SURVEY, ERROR, UNKNOWN }
-enum class Action { LIKE, SHARE, COPY }
+enum class Screen { FEED, PHOTO, LIVE, SURVEY, LIMIT, ERROR, UNKNOWN }
+enum class Action { LIKE, SHARE, COPY, SAVE }
 
 object Rules {
     private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -12,6 +12,17 @@ object Rules {
     private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
     private val comments = Regex("^(комментарии|прочитать или оставить комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
     private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link|ссылка|link)(,? (кнопка|button))?$")
+
+    private val save = Regex("^(добавить в избранное|добавить видео в избранное|add to favorites|add video to favorites|favorite video|bookmark video)([ ,.:·].*)?$")
+    private val saved = Regex("^(удалить из избранного|убрать из избранного|в избранном|добавлено в избранное|remove from favorites|remove video from favorites|added to favorites|video favorited|remove bookmark|bookmarked)([ ,.:·].*)?$")
+
+    fun saved(label: String) = saved.matches(label)
+    fun rateLimited(labels: List<String>) = labels.any {
+        (it.contains("слишком быстро") && (it.contains("нажимаете") || it.contains("действия"))) ||
+            it.contains("tapping too fast") || it.contains("too many attempts") ||
+            it.contains("слишком много попыток") || it.contains("you're going too fast")
+    }
+    fun chooseFavorite(enabled: Boolean, draw: Int) = enabled && draw == 0
 
     fun normalize(text: CharSequence): String {
         val label = whitespace.replace(quotes.replace(text.take(240), ""), " ").trim().lowercase()
@@ -49,6 +60,7 @@ object Rules {
         like.matches(label) -> Action.LIKE
         share.matches(label) -> Action.SHARE
         copy.matches(label) -> Action.COPY
+        save.matches(label) -> Action.SAVE
         else -> null
     }
 
@@ -70,6 +82,7 @@ object Rules {
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
+        if (rateLimited(labels)) return Screen.LIMIT
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
@@ -91,6 +104,25 @@ object Rules {
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
         val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
         return !(inHeader && name == "live")
+    }
+}
+
+class ActionPacer {
+    private var nextAction = 0L
+    private var restUntil = 0L
+
+    fun waitTime(now: Long) = (nextAction - now).coerceAtLeast(0L)
+    fun restTime(now: Long) = (restUntil - now).coerceAtLeast(0L)
+
+    fun acted(now: Long) {
+        nextAction = now + 4000L
+    }
+
+    fun warned(now: Long): Boolean {
+        if (restTime(now) > 0) return false
+        restUntil = now + 30000L
+        nextAction = maxOf(nextAction, restUntil)
+        return true
     }
 }
 

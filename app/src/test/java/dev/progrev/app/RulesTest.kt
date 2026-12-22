@@ -208,4 +208,45 @@ class RulesTest {
         assertEquals(0, session.viewed)
     }
 
+    @Test fun speedWarningOverridesFeedAndSurvey() {
+        for (message in listOf("Вы нажимаете слишком быстро, сделайте передышку",
+            "Вы нажимаете слишком быстро. Сделайте передышку!",
+            "You're tapping too fast. Take a break.", "You are tapping too fast. Take a break.")) {
+            val label = Rules.normalize(message)
+            assertEquals("LIMIT", Rules.classify(feed + label, false, false).name)
+            assertEquals("LIMIT", Rules.classify(listOf(label), true, true, knownFeedWindow = true).name)
+        }
+    }
+
+    @Test fun pacingHonorsRestAndMinimumInterval() {
+        val pace = ActionPacer()
+        assertEquals(0L, pace.waitTime(1000L))
+        pace.acted(1000L)
+        assertEquals(4000L, pace.waitTime(1000L))
+        assertEquals(0L, pace.waitTime(5000L))
+        assertTrue(pace.warned(5100L))
+        assertEquals(30000L, pace.restTime(5100L))
+        assertFalse(pace.warned(6000L))
+        assertEquals(1L, pace.restTime(35099L))
+        assertEquals(0L, pace.restTime(35100L))
+        assertTrue(pace.warned(35100L))
+        assertEquals(30000L, pace.waitTime(35100L))
+    }
+
+    @Test fun favoriteSelectionIsOptIn() {
+        assertFalse((0..4).any { Rules.chooseFavorite(false, it) })
+        assertEquals(1, (0..4).count { Rules.chooseFavorite(true, it) })
+        assertTrue(Rules.saved("remove from favorites"))
+        assertTrue(Rules.saved("удалить из избранного"))
+    }
+
+    @Test fun favoriteOnlyNotDownloadOrRemove() {
+        assertEquals("SAVE", Rules.button(Rules.normalize("Добавить в избранное"))?.name)
+        assertEquals("SAVE", Rules.button(Rules.normalize("Add to Favorites, button"))?.name)
+        assertNull(Rules.button("сохранить видео"))
+        assertNull(Rules.button("download video"))
+        assertNull(Rules.button("remove from favorites"))
+        assertNull(Rules.button("удалить из избранного"))
+    }
+
 }

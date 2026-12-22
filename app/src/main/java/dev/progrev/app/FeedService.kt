@@ -21,6 +21,8 @@ class FeedService : AccessibilityService() {
     private val store by lazy { Store(this) }
     private val panel by lazy { Panel(this) }
     private var session: Session? = null
+    private var pace = ActionPacer()
+    private var skipRestricted = false
     private var target = ""
     private var windowId = -1
     private var openedAt = 0L
@@ -28,7 +30,7 @@ class FeedService : AccessibilityService() {
     private var due = 0L
     private var missingSince = 0L
     private var waiting = false
-    private enum class Step { WATCH, SHARE, MENU, RETURN, SWIPING, VERIFY }
+    private enum class Step { WATCH, SAVE, SHARE, MENU, RETURN, SWIPING, VERIFY }
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
     private var from = Screen.UNKNOWN
@@ -49,6 +51,8 @@ class FeedService : AccessibilityService() {
     fun begin(pkg: String) {
         stop("Новый запуск")
         target = pkg
+        pace = ActionPacer()
+        skipRestricted = false
         windowId = -1
         step = Step.WATCH
         clipboardUntil = 0L
@@ -82,14 +86,22 @@ class FeedService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (session == null || windowId == -1 || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (session == null) return
+        if (event.packageName?.toString() == target &&
+            Rules.rateLimited(event.text.map(Rules::normalize))) {
+            guarded { ratePause() }
+            return
+        }
+        if (windowId == -1 || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (event.packageName == packageName || event.eventTime < openedAt) return
         if (event.packageName?.toString() != target) {
             if (event.packageName == "com.android.systemui" && elapsedRealtime() < clipboardUntil)
                 guarded { read() }
             else stop("Выход из TikTok")
         }
-        else if (!menuOpen && event.className?.contains("Dialog") == true) stop("Неизвестное окно")
+        else if (!menuOpen && event.className?.contains("Dialog") == true) guarded {
+            if (read() != null) stop("Неизвестное окно")
+        }
         else if (!menuOpen && event.windowId != windowId) guarded { read() }
     }
 
@@ -103,6 +115,11 @@ class FeedService : AccessibilityService() {
             if (waiting || windowId != -1 || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
             return null
         }
+        val feed = Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen)
+        if (feed.screen == Screen.LIMIT) {
+            ratePause()
+            return null
+        }
         if (windowId != -1 && !menuOpen && root.windowId != windowId) {
             stop("Неизвестное окно")
             return null
@@ -112,13 +129,41 @@ class FeedService : AccessibilityService() {
             stop("Постороннее окно")
             return null
         }
-        return Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen).also {
+        return feed.also {
             if (it.screen == Screen.ERROR) stop("Ошибка в ленте")
         }.takeIf { session != null }
     }
 
+    private fun ratePause() {
+        val s = session ?: return
+        val now = elapsedRealtime()
+        if (pace.warned(now)) {
+            s.advance(now)
+            windowId = -1
+            step = Step.WATCH
+            waiting = false
+            missingSince = 0L
+            current = ""
+            skipRestricted = true
+            deadline = now + 55000L
+            clipboardUntil = 0L
+            skipRetries = 0
+            store.log("Перерыв • предупреждение TikTok, 30 с")
+            showPanel()
+        }
+        panel.refresh(s, pace.restTime(now))
+        schedule(500)
+    }
+
     private fun checkFeed() {
         val s = session ?: return
+        val rest = pace.restTime(elapsedRealtime())
+        if (rest > 0L) {
+            s.advance(elapsedRealtime())
+            if (s.remaining == 0L) return stop("Время истекло")
+            panel.refresh(s, rest)
+            return schedule(minOf(500L, rest))
+        }
         val feed = read() ?: run {
             if (session != null) schedule(400)
             return
@@ -153,12 +198,17 @@ class FeedService : AccessibilityService() {
         missingSince = 0L
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
 
+        val wait = pace.waitTime(now)
+        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
+            return schedule(minOf(500L, wait))
+
         when (step) {
             Step.SWIPING -> return stop("Нет ответа на жест")
             Step.VERIFY -> {
                 if (!s.moved(from, current, feed.identity)) {
                     if (now < deadline) schedule(300)
                     else if (Rules.longSkip(from) && feed.screen == from && !s.paused && skipRetries < 2) {
+                        if (wait > 0L) return schedule(wait)
                         skipRetries++
                         swipe(feed, s)
                     } else stop("Смена публикации не подтверждена")
@@ -176,10 +226,12 @@ class FeedService : AccessibilityService() {
                 current = ""
                 step = Step.WATCH
                 if (s.paused) return schedule(800)
+                if (wait > 0L) return schedule(minOf(500L, wait))
             }
             Step.MENU -> {
                 if (feed.canCopy) {
                     if (!feed.click(Action.COPY)) return stop("Не удалось нажать «Скопировать ссылку»")
+                    pace.acted(elapsedRealtime())
                     store.log("Нажато «Скопировать ссылку»")
                     clipboardUntil = elapsedRealtime() + 3000
                     step = Step.RETURN
@@ -199,6 +251,20 @@ class FeedService : AccessibilityService() {
                 current = feed.identity
                 return swipe(feed, s, Screen.FEED)
             }
+            Step.SAVE -> {
+                if (feed.screen != Screen.FEED || feed.identity != current) {
+                    step = Step.WATCH
+                    current = ""
+                    return schedule(350)
+                }
+                if (feed.canSave && feed.click(Action.SAVE)) {
+                    pace.acted(elapsedRealtime())
+                    store.log("Нажато «Добавить в избранное»")
+                }
+                step = Step.SHARE
+                deadline = elapsedRealtime() + 8000L
+                return schedule(350)
+            }
             Step.SHARE -> {
                 if (feed.screen == Screen.SURVEY) {
                     current = feed.identity
@@ -214,6 +280,11 @@ class FeedService : AccessibilityService() {
             Step.WATCH -> Unit
         }
 
+        if (skipRestricted && feed.screen == Screen.FEED) {
+            skipRestricted = false
+            current = feed.identity
+            return swipe(feed, s)
+        }
         if (Rules.skipOnly(feed.screen)) {
             current = feed.identity
             return swipe(feed, s)
@@ -225,17 +296,23 @@ class FeedService : AccessibilityService() {
         if (now < due) return schedule(minOf(1000L, due - now, s.remaining))
         if (feed.alreadyLiked) {
             store.log("Лайк уже стоит")
-            return share(feed)
+            return afterLike()
         }
         if (!feed.click(Action.LIKE)) return stop("Кнопка лайка недоступна")
+        pace.acted(elapsedRealtime())
         store.log("Нажато «Лайк»")
-        step = Step.SHARE
-        deadline = elapsedRealtime() + 6000
+        afterLike()
+    }
+
+    private fun afterLike() {
+        step = if (Rules.chooseFavorite(store.randomFavorites, Random.nextInt(5))) Step.SAVE else Step.SHARE
+        deadline = elapsedRealtime() + 8000L
         schedule(350)
     }
 
     private fun share(feed: Feed) {
         if (!feed.click(Action.SHARE)) return stop("Кнопка «Поделиться» недоступна")
+        pace.acted(elapsedRealtime())
         store.log("Нажато «Поделиться»")
         step = Step.MENU
         deadline = elapsedRealtime() + 8000
@@ -256,16 +333,19 @@ class FeedService : AccessibilityService() {
         from = source
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
-                if (session !== s) return
+                if (session !== s || step != Step.SWIPING) return
                 step = Step.VERIFY
                 deadline = elapsedRealtime() + 3000
                 schedule(600)
             }
             override fun onCancelled(gestureDescription: GestureDescription) {
-                if (session === s) stop("Жест отменён")
+                if (session === s && step == Step.SWIPING) stop("Жест отменён")
             }
         }, handler)
-        if (accepted) schedule(3500) else stop("Жест отклонён")
+        if (accepted) {
+            pace.acted(elapsedRealtime())
+            schedule(3500)
+        } else stop("Жест отклонён")
     }
 
     private fun showPanel() {
@@ -277,7 +357,7 @@ class FeedService : AccessibilityService() {
             if (s.paused) pausedAt = now
             else {
                 due += now - pausedAt
-                if (step == Step.SHARE || menuOpen) deadline += now - pausedAt
+                if (step == Step.SAVE || step == Step.SHARE || menuOpen) deadline += now - pausedAt
             }
             store.log(if (s.paused) "Пауза" else "Продолжение")
             panel.refresh(s)

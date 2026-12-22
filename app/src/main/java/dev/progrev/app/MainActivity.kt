@@ -122,6 +122,16 @@ class MainActivity : Activity() {
                 if (it < low.progress) low.progress = it
             }
             slider("Длительность", "minutes", store.minutes, 120, "мин") {}
+            put(Switch(context).apply {
+                text = "Случайное сохранение в избранное"
+                setTextColor(ink)
+                textSize = 16f
+                minHeight = dp(48)
+                isChecked = store.randomFavorites
+                setOnCheckedChangeListener { _, checked ->
+                    store.prefs.edit().putBoolean("randomFavorites", checked).apply()
+                }
+            }, 6)
             put(label(getString(R.string.auto_cycle), 14, muted).apply {
                 setLineSpacing(dp(3).toFloat(), 1f)
             }, 6)
