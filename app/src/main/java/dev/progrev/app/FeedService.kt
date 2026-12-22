@@ -164,7 +164,7 @@ class FeedService : AccessibilityService() {
             step = Step.WATCH
             waiting = false
             missingSince = 0L
-            interruptedVideo = current.takeIf { it.isNotBlank() }
+            if (current.isNotBlank()) interruptedVideo = current
             current = ""
             deadline = now + 55000L
             clipboardUntil = 0L
@@ -278,6 +278,7 @@ class FeedService : AccessibilityService() {
         if (step in setOf(Step.WATCH, Step.SAVE, Step.SHARE, Step.RETURN) &&
             Rules.skipOnly(feed.screen) && feed.windowId == windowId && (!menuOpen || !feed.canCopy)) {
             if (feed.screen == Screen.SKIP) store.log("Пропускаю • ${feed.cardReason ?: "Карточка"}")
+            interruptedVideo = null
             current = feed.identity
             skipRetries = 0
             return swipe(feed, s)

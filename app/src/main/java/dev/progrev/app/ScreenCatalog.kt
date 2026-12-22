@@ -124,13 +124,19 @@ object ScreenCatalog {
     fun isSaved(label: String) = matches(label, alreadySaved)
     fun isLive(label: String) = matches(label, live)
     fun isPhoto(label: String) = matches(label, photos)
+    private fun controlName(label: String) = when {
+        label.endsWith(", кнопка") -> label.removeSuffix(", кнопка")
+        label.endsWith(", button") -> label.removeSuffix(", button")
+        else -> label
+    }
+
     fun action(label: String): Action? = when {
         matches(label, likes) -> Action.LIKE
         matches(label, shares) -> Action.SHARE
         matches(label, copies) -> Action.COPY
         matches(label, favorites) -> Action.SAVE
-        label in decline -> Action.DISMISS
-        label in retry -> Action.RETRY
+        controlName(label) in decline -> Action.DISMISS
+        controlName(label) in retry -> Action.RETRY
         else -> null
     }
 
@@ -154,7 +160,7 @@ object ScreenCatalog {
     }
     fun transient(labels: List<String>) = has(labels, network) || has(labels, loading)
     fun networkError(labels: List<String>) = has(labels, network)
-    fun optionalPrompt(labels: List<String>) = has(labels, optional) && labels.any { it in decline }
+    fun optionalPrompt(labels: List<String>) = has(labels, optional) && labels.any { controlName(it) in decline }
 
     private val photoRatio = Regex("^(\\d{1,2})\\s*/\\s*(\\d{1,2})$")
     fun photoCounter(label: String, mediaCorner: Boolean): Boolean {

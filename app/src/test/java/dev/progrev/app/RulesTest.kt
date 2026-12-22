@@ -368,4 +368,20 @@ class RulesTest {
         assertEquals(Action.DISMISS, Rules.button("нет, спасибо"))
         assertEquals(Action.RETRY, Rules.button("try again"))
     }
+
+    @Test fun androidButtonSuffixesKeepPromptAndRetryActions() {
+        val prompt = listOf("Синхронизация контактов", "Нет, спасибо, кнопка").map(Rules::normalize)
+        assertEquals(Screen.PROMPT, Rules.classify(feed + prompt, false, false))
+        assertEquals(Action.DISMISS, Rules.button(prompt.last()))
+        assertEquals(Action.RETRY, Rules.button(Rules.normalize("Try again, Button")))
+        assertNull(Rules.button("try again, send message, button"))
+        assertNull(Rules.button("не сейчас, разрешить доступ, кнопка"))
+    }
+
+    @Test fun manualWarningsOverrideOptionalActions() {
+        for (warning in listOf("подтвердите возраст", "введите пароль", "allow access to contacts")) {
+            val labels = feed + listOf(warning, "sync contacts", "not now, button", "try again", "network error")
+            assertEquals(Screen.HOLD, Rules.classify(labels, false, false))
+        }
+    }
 }
