@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,9 +28,16 @@ class FeedActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var like: Button
     private lateinit var likeGroup: LinearLayout
+    private lateinit var actions: LinearLayout
+    private lateinit var photoMarker: TextView
+    private val photoPage get() = variant == "photos" && index % 5 in 2..3
+    private val livePage get() = if (variant == "photos") index % 5 == 4 else index % 3 == 2
 
     private fun drawPage() {
-        title.text = if (index % 3 == 2) "LIVE" else "Ролик №$index"
+        title.text = if (photoPage) "Фотопост №$index" else if (livePage) "LIVE" else "Ролик №$index"
+        photoMarker.text = if (index % 5 == 2) "Фото 1 из 5" else "Photo mode"
+        photoMarker.visibility = if (photoPage) View.VISIBLE else View.GONE
+        actions.visibility = if (photoPage && index % 5 == 2) View.GONE else View.VISIBLE
         title.setBackgroundColor(Color.parseColor(when (index % 3) {
             1 -> "#204066"
             2 -> "#702245"
@@ -55,6 +63,8 @@ class FeedActivity : Activity() {
             setTextColor(Color.WHITE)
         }
         page.addView(title, LinearLayout.LayoutParams(-1, 0, 1f))
+        photoMarker = TextView(this).apply { gravity = Gravity.CENTER; textSize = 18f }
+        page.addView(photoMarker)
         fun row() = LinearLayout(this).also { page.addView(it) }
         fun LinearLayout.button(name: String, run: () -> Unit): Button {
             val btn = Button(context).apply {
@@ -65,7 +75,7 @@ class FeedActivity : Activity() {
             addView(btn, LinearLayout.LayoutParams(0, -2, 1f))
             return btn
         }
-        row().apply {
+        actions = row().apply {
             likeGroup = LinearLayout(context)
             addView(likeGroup, LinearLayout.LayoutParams(0, -2, 1f))
             fun likeCurrent() {
@@ -111,7 +121,7 @@ class FeedActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
-        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels / 4) {
+        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage) .60f else .25f)) {
             Log.i("TestFeed", "swipe=$index")
             if (!frozen) {
                 index++

@@ -32,6 +32,7 @@ class FeedService : AccessibilityService() {
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
     private var from = Screen.UNKNOWN
+    private var photoRetries = 0
     private var pausedAt = 0L
     private var clipboardUntil = 0L
     private var current = ""
@@ -52,6 +53,7 @@ class FeedService : AccessibilityService() {
         step = Step.WATCH
         clipboardUntil = 0L
         current = ""
+        photoRetries = 0
         session = Session(store.minutes * 60000L)
         deadline = elapsedRealtime() + 25000
         missingSince = 0L
@@ -142,7 +144,8 @@ class FeedService : AccessibilityService() {
         panel.refresh(s)
         if (!menuOpen && step != Step.SHARE && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
             if (missingSince == 0L) missingSince = now
-            if (feed.obstructed || now - missingSince >= 2000L)
+            val settle = if (step == Step.VERIFY && from == Screen.PHOTO) 5000L else 2000L
+            if (feed.obstructed || now - missingSince >= settle)
                 return stop("Лента не распознана • ${feed.missing}")
             if (step == Step.WATCH) current = ""
             return schedule(300)
@@ -154,11 +157,20 @@ class FeedService : AccessibilityService() {
             Step.SWIPING -> return stop("Нет ответа на жест")
             Step.VERIFY -> {
                 if (!s.moved(from, current, feed.identity)) {
-                    if (now >= deadline) stop("Смена ролика не подтверждена") else schedule(300)
+                    if (now < deadline) schedule(300)
+                    else if (from == Screen.PHOTO && feed.screen == Screen.PHOTO && !s.paused && photoRetries < 2) {
+                        photoRetries++
+                        swipe(feed, s)
+                    } else stop("Смена публикации не подтверждена")
                     return
                 }
                 store.prefs.edit().putInt("viewed", s.viewed).apply()
-                store.log(if (from == Screen.LIVE) "LIVE пропущен" else "Просмотрено • ${s.viewed}")
+                store.log(when (from) {
+                    Screen.LIVE -> "LIVE пропущен"
+                    Screen.PHOTO -> "Фотопост пропущен"
+                    else -> "Просмотрено • ${s.viewed}"
+                })
+                photoRetries = 0
                 panel.refresh(s)
                 current = ""
                 step = Step.WATCH
@@ -175,7 +187,7 @@ class FeedService : AccessibilityService() {
                 return schedule(350)
             }
             Step.RETURN -> {
-                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen == Screen.LIVE) {
+                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) {
                     if (now >= deadline) return stop("Лента не вернулась после копирования")
                     return schedule(350)
                 }
@@ -183,7 +195,7 @@ class FeedService : AccessibilityService() {
                 return swipe(feed, s, Screen.FEED)
             }
             Step.SHARE -> {
-                if (feed.obstructed || feed.screen == Screen.LIVE) return stop("Неизвестное окно")
+                if (feed.obstructed || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) return stop("Неизвестное окно")
                 if (!feed.canShare) {
                     if (now >= deadline) return stop("Кнопка «Поделиться» недоступна")
                     return schedule(300)
@@ -193,7 +205,7 @@ class FeedService : AccessibilityService() {
             Step.WATCH -> Unit
         }
 
-        if (feed.screen == Screen.LIVE) {
+        if (feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) {
             current = feed.identity
             return swipe(feed, s)
         }
@@ -224,12 +236,13 @@ class FeedService : AccessibilityService() {
     private fun swipe(feed: Feed, s: Session, source: Screen = feed.screen) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
+        val spec = Rules.swipeSpec(source)
         val path = Path().apply {
-            moveTo(b.exactCenterX(), b.top + b.height() * .77f)
-            lineTo(b.exactCenterX(), b.top + b.height() * .34f)
+            moveTo(b.exactCenterX(), b.top + b.height() * spec.start)
+            lineTo(b.exactCenterX(), b.top + b.height() * spec.end)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 300)).build()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, spec.duration)).build()
         step = Step.SWIPING
         from = source
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {

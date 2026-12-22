@@ -12,6 +12,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val ancestors = ArrayList<AccessibilityNodeInfo>()
     private var blocked = false
     private var live = false
+    private var photo = false
     private var nodes = 0
     private var truncated = false
     private var likedTarget: AccessibilityNodeInfo? = null
@@ -41,10 +42,11 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow)
-        identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
-            it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
+        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photo)
+        val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
+            (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
+        identity = if (screen == Screen.PHOTO) "PHOTO|$contentIdentity" else contentIdentity
     }
 
     private fun checked(node: AccessibilityNodeInfo): Boolean {
@@ -69,6 +71,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
                 if (s.isEmpty()) continue
                 labels.add(s)
                 if (Rules.liveBadge(s, rect.centerY() < bounds.top + bounds.height() / 7)) live = true
+                if (Rules.photoBadge(s, rect.centerY() < bounds.top + bounds.height() / 7 ||
+                        rect.centerY() > bounds.bottom - bounds.height() / 12)) photo = true
                 if (Rules.isComments(s)) comments = target
                 if (Rules.liked(s)) {
                     alreadyLiked = true

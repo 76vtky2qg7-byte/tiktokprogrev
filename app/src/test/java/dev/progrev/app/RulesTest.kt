@@ -141,4 +141,37 @@ class RulesTest {
         s.advance(4900)
         assertEquals(0L, s.remaining)
     }
+    @Test fun photoPostWithOrWithoutVideoControls() {
+        for (raw in listOf("Фото", "Фотографии", "Photo mode", "Photo slideshow",
+            "Фото 1 из 5", "Photo 2 of 4", "Фото 3/8", "Image 1 of 2")) {
+            val label = Rules.normalize(raw)
+            assertTrue(raw, Rules.photoBadge(label, false))
+            assertEquals(Screen.PHOTO, Rules.classify(listOf("рекомендации", label), false, false, photoBadge = true))
+            assertEquals(Screen.PHOTO, Rules.classify(feed + label, false, false, photoBadge = true))
+            assertEquals(Screen.PHOTO, Rules.classify(listOf(label), false, false, knownFeedWindow = true, photoBadge = true))
+            assertEquals(Screen.UNKNOWN, Rules.classify(listOf(label), false, false, photoBadge = true))
+        }
+    }
+    @Test fun photoDoesNotOverrideSafetyOrLive() {
+        assertFalse(Rules.photoBadge("фото профиля", false))
+        assertFalse(Rules.photoBadge("profile photo", false))
+        assertFalse(Rules.photoBadge("люблю делать фото", false))
+        assertFalse(Rules.photoBadge("фото", true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(feed, false, true, photoBadge = true))
+        assertEquals(Screen.ERROR, Rules.classify(feed + "captcha", false, false, photoBadge = true))
+        assertEquals(Screen.LIVE, Rules.classify(feed, true, false, photoBadge = true))
+        assertEquals(Screen.FEED, classify())
+    }
+    @Test fun photoSwipeLongerAndNotCounted() {
+        val video = Rules.swipeSpec(Screen.FEED)
+        val photo = Rules.swipeSpec(Screen.PHOTO)
+        assertTrue(photo.start - photo.end > video.start - video.end)
+        assertTrue(photo.duration >= video.duration)
+        assertTrue(photo.start < 1f && photo.end > 0f)
+        assertEquals(video, Rules.swipeSpec(Screen.LIVE))
+        val s = Session(1000)
+        assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))
+        assertEquals(0, s.viewed)
+    }
+
 }

@@ -1,6 +1,6 @@
 package dev.progrev.app
 
-enum class Screen { FEED, LIVE, ERROR, UNKNOWN }
+enum class Screen { FEED, PHOTO, LIVE, ERROR, UNKNOWN }
 enum class Action { LIKE, SHARE, COPY }
 
 object Rules {
@@ -29,6 +29,8 @@ object Rules {
         "нажмите, чтобы посмотреть live", "нажмите, чтобы посмотреть прямой эфир",
         "нажмите, чтобы смотреть прямой эфир", "нажмите, чтобы войти в эфир",
         "tap to enter live", "watch live now", "join live")
+    private val photo = Regex("^(фото(графии|графия|пост)?|режим фото|фотопубликация|слайд-шоу|photo( mode| post| slideshow| carousel)?|photos|image carousel|slideshow)(,? (кнопка|button))?$")
+    private val photoPosition = Regex("^(фото(графия)?|изображение|слайд|photo|image|slide)[ ,.:]+\\d+\\s*(из|of|/)\\s*\\d+([ ,.:].*)?$")
     private val excluded = setOf("изменить профиль", "войти", "log in",
         "настройки", "settings", "закрыть", "close", "отмена", "cancel")
 
@@ -51,15 +53,23 @@ object Rules {
     }
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
-                 knownFeedWindow: Boolean = false): Screen {
+                 knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
         if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
+        if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
         return if (controls) Screen.FEED else Screen.UNKNOWN
     }
+
+    fun photoBadge(label: String, outsideContent: Boolean): Boolean =
+        !outsideContent && (photo.matches(label) || photoPosition.matches(label))
+
+    data class SwipeSpec(val start: Float, val end: Float, val duration: Long)
+    fun swipeSpec(screen: Screen) = if (screen == Screen.PHOTO)
+        SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
         val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
