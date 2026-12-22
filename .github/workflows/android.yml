@@ -1,7 +1,7 @@
 name: Android
 on:
   push:
-    branches: [main, fix/actual-window-exit]
+    branches: [main, fix/window-focus-116]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -85,9 +85,9 @@ jobs:
             exit 1
           fi
           adb shell input tap "$x" "$y"
-          for i in $(seq 1 65); do
-            adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/photo-smoke.log"
-            if grep -q 'swipe=6$' "$RUNNER_TEMP/photo-smoke.log"; then break; fi
+          for i in $(seq 1 160); do
+            adb logcat -d -v epoch -s TestFeed:I > "$RUNNER_TEMP/photo-smoke.log"
+            if grep -q 'swipe=36$' "$RUNNER_TEMP/photo-smoke.log"; then break; fi
             sleep 2
           done
           cat "$RUNNER_TEMP/photo-smoke.log"
@@ -95,11 +95,15 @@ jobs:
           import sys, re
           log = open(sys.argv[1], encoding="utf-8").read()
           steps = re.findall(r"\b(liked|share|copied|swipe|wrong-recipient|survey-response)=(\d+)", log)
-          expected = [(action, str(i)) for i in range(1, 7)
-                      for action in (("liked", "share", "copied", "swipe") if i in (1,6) else ("swipe",))]
+          expected = [(action, str(i)) for i in range(1, 37)
+                      for action in (("liked", "share", "copied", "swipe") if i % 6 in (0,1) else ("swipe",))]
           assert steps[:len(expected)] == expected, (expected, steps)
           assert "live-gesture-intercepted=4" in log, log
-          print("LIVE SMOKE PASS: photos, group LIVE retry, survey and video transition.")
+          events = [(float(ts), action, int(n)) for ts, action, n in re.findall(r"^\s*(\d+\.\d+)\s+.*?\b(liked|share|copied|swipe)=(\d+)\s*$", log, re.M)]
+          for x, y in zip(events, events[1:]):
+              if x[1] in ("liked", "share", "copied") and y[1] in ("share", "copied", "swipe") and x[2] == y[2]:
+                  assert y[0] - x[0] >= .95, (x, y)
+          print("CONTINUOUS SMOKE PASS: 36 cards, 12 regular videos, long LIVE swipes, and one-second command gaps.")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

@@ -208,26 +208,6 @@ class RulesTest {
         assertEquals(0, session.viewed)
     }
 
-    @Test fun staleForeignEventDoesNotOverrideActualForeground() {
-        val target = "com.zhiliaoapp.musically"
-        assertEquals(WindowDecision.READY, Rules.foreground(target, target, false))
-        assertEquals(WindowDecision.READY, Rules.foreground(target, target, true))
-        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.launcher", true))
-        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.settings", true))
-    }
-
-    @Test fun clipboardOverlayWaitsWithoutInteractionThenStopsIfPersistent() {
-        val target = "com.zhiliaoapp.musically"
-        assertEquals(WindowDecision.WAIT, Rules.foreground(target, "com.android.systemui", true))
-        assertEquals(WindowDecision.WAIT, Rules.foreground(target, null, true))
-        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.systemui", false))
-        assertEquals(WindowDecision.STOP, Rules.foreground(target, null, false))
-        assertEquals(WindowDecision.WAIT, Rules.focusedWindow("com.android.systemui", false, true))
-        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.systemui", false, false))
-        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.systemui", true, true))
-        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.permissioncontroller", false, true))
-        assertEquals(WindowDecision.STOP, Rules.focusedWindow(null, false, true))
-    }
     @Test fun groupLiveRequiresLongSwipeWithoutVideoActions() {
         val group = listOf("ведущий", "запросить", "нажмите для просмотра")
         assertEquals(Screen.LIVE, Rules.classify(group, false, false, knownFeedWindow = true))
@@ -235,5 +215,33 @@ class RulesTest {
         assertEquals(Screen.FEED, Rules.classify(listOf("рекомендации", "лайк", "поделиться", "ведущий"), false, false))
         assertTrue(Rules.longSkip(Screen.LIVE))
         assertTrue(Rules.liveBadge("сейчас в эфире. нажмите для просмотра", false))
+    }
+    @Test fun consecutiveCommandsHaveOneSecondGap() {
+        val p = ActionGap()
+        assertEquals(0L, p.waitTime(100L))
+        p.acted(100L)
+        assertEquals(1000L, p.waitTime(100L))
+        assertEquals(1L, p.waitTime(1099L))
+        assertEquals(0L, p.waitTime(1100L))
+    }
+
+    @Test fun transientWindowDoesNotTerminateSession() {
+        val g = FocusGrace()
+        assertEquals(WindowDecision.WAIT, g.blocked(1000L, false))
+        assertEquals(WindowDecision.WAIT, g.blocked(12999L, false))
+        assertEquals(11999L, g.ready(12999L))
+        assertEquals(WindowDecision.WAIT, g.blocked(13000L, false))
+        assertEquals(WindowDecision.STOP, g.blocked(25000L, false))
+    }
+
+    @Test fun confirmedForeignApplicationStopsAfterGrace() {
+        val g = FocusGrace()
+        assertEquals(WindowDecision.WAIT, g.blocked(1000L, true))
+        assertEquals(WindowDecision.WAIT, g.blocked(2999L, true))
+        assertEquals(WindowDecision.STOP, g.blocked(3000L, true))
+        assertEquals(2000L, g.ready(3000L))
+        assertEquals(WindowDecision.WAIT, g.blocked(3100L, true))
+        assertEquals(WindowDecision.WAIT, g.blocked(3200L, false))
+        assertEquals(WindowDecision.WAIT, g.blocked(5000L, true))
     }
 }

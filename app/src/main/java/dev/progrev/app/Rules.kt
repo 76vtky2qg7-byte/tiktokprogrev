@@ -6,15 +6,6 @@ enum class Action { LIKE, SHARE, COPY }
 enum class WindowDecision { READY, WAIT, STOP }
 
 object Rules {
-    fun foreground(target: String, active: String?, clipboardPending: Boolean): WindowDecision = when {
-        active == target -> WindowDecision.READY
-        clipboardPending && (active == null || active == "com.android.systemui") -> WindowDecision.WAIT
-        else -> WindowDecision.STOP
-    }
-
-    fun focusedWindow(otherPackage: String?, inputMethod: Boolean, clipboardPending: Boolean): WindowDecision =
-        if (!inputMethod && clipboardPending && otherPackage == "com.android.systemui") WindowDecision.WAIT
-        else WindowDecision.STOP
 
     private val whitespace = Regex("[\\s\\p{Z}]+")
     private val quotes = Regex("[«»„“”\"‘’]")
@@ -115,6 +106,32 @@ object Rules {
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
         val name = live.firstOrNull { marker(label, it) } ?: return false
         return !(inHeader && name == "live")
+    }
+}
+
+class ActionGap {
+    private var nextAt = 0L
+    fun waitTime(now: Long) = (nextAt - now).coerceAtLeast(0L)
+    fun acted(now: Long) { nextAt = now + 1000L }
+}
+
+class FocusGrace {
+    private var since: Long? = null
+    private var foreignSince: Long? = null
+    val holding get() = since != null
+    fun blocked(now: Long, foreignApp: Boolean): WindowDecision {
+        val started = since ?: now.also { since = it }
+        if (foreignApp) {
+            val foreign = foreignSince ?: now.also { foreignSince = it }
+            if (now - foreign >= 2000L) return WindowDecision.STOP
+        } else foreignSince = null
+        return if (now - started >= 12000L) WindowDecision.STOP else WindowDecision.WAIT
+    }
+    fun ready(now: Long): Long {
+        val duration = since?.let { now - it } ?: 0L
+        since = null
+        foreignSince = null
+        return duration
     }
 }
 

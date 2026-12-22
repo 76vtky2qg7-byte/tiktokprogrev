@@ -23,7 +23,6 @@ class FeedService : AccessibilityService() {
     private var session: Session? = null
     private var target = ""
     private var windowId = -1
-    private var openedAt = 0L
     private var deadline = 0L
     private var due = 0L
     private var missingSince = 0L
@@ -34,7 +33,8 @@ class FeedService : AccessibilityService() {
     private var from = Screen.UNKNOWN
     private var skipRetries = 0
     private var pausedAt = 0L
-    private var clipboardUntil = 0L
+    private var focusGrace = FocusGrace()
+    private var gap = ActionGap()
     private var current = ""
     private val tick = Runnable { guarded { checkFeed() } }
 
@@ -51,7 +51,8 @@ class FeedService : AccessibilityService() {
         target = pkg
         windowId = -1
         step = Step.WATCH
-        clipboardUntil = 0L
+        focusGrace = FocusGrace()
+        gap = ActionGap()
         current = ""
         skipRetries = 0
         session = Session(store.minutes * 60000L)
@@ -81,14 +82,15 @@ class FeedService : AccessibilityService() {
         handler.postDelayed(tick, delay)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (session == null || windowId == -1 || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (event.packageName == packageName || event.eventTime < openedAt) return
-        if (event.packageName?.toString() != target) {
-            guarded { read() }
-        }
-        else if (!menuOpen && event.className?.contains("Dialog") == true) stop("Неизвестное окно")
-        else if (!menuOpen && event.windowId != windowId) guarded { read() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent) = Unit
+
+    private fun holdWindow(reason: String, active: String?, focused: String?, foreignApp: Boolean): Feed? {
+        val now = elapsedRealtime()
+        val detail = " • окно " + (active ?: "нет") + ", фокус " + (focused ?: "нет")
+        if (!focusGrace.holding) store.log("Ожидание окна$detail")
+        if (focusGrace.blocked(now, foreignApp) == WindowDecision.STOP)
+            stop(reason + detail)
+        return null
     }
 
     private fun read(): Feed? {
@@ -98,28 +100,31 @@ class FeedService : AccessibilityService() {
         }
         val root = rootInActiveWindow
         val activePackage = root?.packageName?.toString()
-        val clipboardPending = elapsedRealtime() < clipboardUntil
-        when (Rules.foreground(target, activePackage, clipboardPending)) {
-            WindowDecision.WAIT -> return null
-            WindowDecision.STOP -> {
-                if (waiting || windowId != -1 || elapsedRealtime() >= deadline)
-                    stop(if (activePackage == null) "Лента TikTok недоступна" else "Выход из TikTok")
+        val allWindows = windows
+        val focusedApp = allWindows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+        val focusedPackage = focusedApp?.root?.packageName?.toString()
+        val foreignApp = focusedPackage != null && focusedPackage != target
+        if (root == null || activePackage != target) {
+            if (windowId == -1 && !waiting) {
+                if (elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
                 return null
             }
-            WindowDecision.READY -> Unit
+            return holdWindow("Выход из TikTok", activePackage, focusedPackage, foreignApp)
         }
-        if (root == null) return null
-        if (windowId != -1 && !menuOpen && root.windowId != windowId) {
-            stop("Неизвестное окно")
+        if (allWindows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+            stop("Открыта клавиатура")
             return null
         }
-        val other = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-            (it.isFocused && it.id != root.windowId && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) }
-        if (other != null) {
-            val decision = Rules.focusedWindow(other.root?.packageName?.toString(),
-                other.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD, clipboardPending)
-            if (decision == WindowDecision.STOP) stop("Постороннее окно")
-            return null
+        if (windowId != -1 && !menuOpen && root.windowId != windowId)
+            return holdWindow("Неизвестное окно", activePackage, focusedPackage, foreignApp)
+        val other = allWindows.firstOrNull { it.isFocused && it.id != root.windowId &&
+            it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+        if (other != null)
+            return holdWindow("Постороннее окно", activePackage, other.root?.packageName?.toString(), foreignApp)
+        if (focusGrace.holding) {
+            val elapsed = focusGrace.ready(elapsedRealtime())
+            deadline += elapsed
+            store.log("Лента восстановлена")
         }
         return Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen).also {
             if (it.screen == Screen.ERROR) stop("Ошибка в ленте")
@@ -129,7 +134,11 @@ class FeedService : AccessibilityService() {
     private fun checkFeed() {
         val s = session ?: return
         val feed = read() ?: run {
-            if (session != null) schedule(400)
+            if (session != null) {
+                s.advance(elapsedRealtime())
+                if (s.remaining == 0L) stop("Время истекло")
+                else schedule(400)
+            }
             return
         }
         val now = elapsedRealtime()
@@ -144,7 +153,6 @@ class FeedService : AccessibilityService() {
                 return schedule(500)
             }
             windowId = feed.windowId
-            openedAt = android.os.SystemClock.uptimeMillis()
             showPanel()
             store.log("Лента открыта")
         }
@@ -161,6 +169,10 @@ class FeedService : AccessibilityService() {
         }
         missingSince = 0L
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
+
+        val wait = gap.waitTime(now)
+        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
+            return schedule(minOf(350L, wait))
 
         when (step) {
             Step.SWIPING -> return stop("Нет ответа на жест")
@@ -185,12 +197,13 @@ class FeedService : AccessibilityService() {
                 current = ""
                 step = Step.WATCH
                 if (s.paused) return schedule(800)
+                if (wait > 0L) return schedule(wait)
             }
             Step.MENU -> {
                 if (feed.canCopy) {
                     if (!feed.click(Action.COPY)) return stop("Не удалось нажать «Скопировать ссылку»")
+                    gap.acted(elapsedRealtime())
                     store.log("Нажато «Скопировать ссылку»")
-                    clipboardUntil = elapsedRealtime() + 8000
                     step = Step.RETURN
                     deadline = elapsedRealtime() + 8000
                 } else if (now >= deadline) return stop("Команда копирования не найдена")
@@ -237,6 +250,7 @@ class FeedService : AccessibilityService() {
             return share(feed)
         }
         if (!feed.click(Action.LIKE)) return stop("Кнопка лайка недоступна")
+        gap.acted(elapsedRealtime())
         store.log("Нажато «Лайк»")
         step = Step.SHARE
         deadline = elapsedRealtime() + 6000
@@ -245,6 +259,7 @@ class FeedService : AccessibilityService() {
 
     private fun share(feed: Feed) {
         if (!feed.click(Action.SHARE)) return stop("Кнопка «Поделиться» недоступна")
+        gap.acted(elapsedRealtime())
         store.log("Нажато «Поделиться»")
         step = Step.MENU
         deadline = elapsedRealtime() + 8000
@@ -277,7 +292,10 @@ class FeedService : AccessibilityService() {
                 if (session === s) stop("Жест отменён")
             }
         }, handler)
-        if (accepted) schedule(3500) else stop("Жест отклонён")
+        if (accepted) {
+            gap.acted(elapsedRealtime())
+            schedule(3500)
+        } else stop("Жест отклонён")
     }
 
     private fun showPanel() {

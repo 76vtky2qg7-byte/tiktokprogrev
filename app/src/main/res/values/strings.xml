@@ -12,7 +12,7 @@
         <item name="android:colorAccent">#5BE9C1</item>
         <item name="android:windowBackground">#10151F</item>
     </style>
-    <string name="auto_cycle">После просмотра — лайк и копирование ссылки через «Поделиться». Затем новый ролик. LIVE пропускаются сразу.</string>
+    <string name="auto_cycle">После просмотра — лайк и копирование ссылки через «Поделиться». Затем новый ролик. Между командами не менее 1 секунды. LIVE пропускаются.</string>
     <string name="setting_value">%1$d %2$s</string>
     <string name="count">%1$d</string>
     <string name="counter">%1$d  ·  %2$d:%3$02d</string>
