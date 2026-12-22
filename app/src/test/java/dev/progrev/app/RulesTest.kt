@@ -168,7 +168,7 @@ class RulesTest {
         assertTrue(photo.start - photo.end > video.start - video.end)
         assertTrue(photo.duration >= video.duration)
         assertTrue(photo.start < 1f && photo.end > 0f)
-        assertEquals(video, Rules.swipeSpec(Screen.LIVE))
+        assertTrue(Rules.swipeSpec(Screen.LIVE).start - Rules.swipeSpec(Screen.LIVE).end > video.start - video.end)
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))
         assertEquals(0, s.viewed)
@@ -208,45 +208,32 @@ class RulesTest {
         assertEquals(0, session.viewed)
     }
 
-    @Test fun speedWarningOverridesFeedAndSurvey() {
-        for (message in listOf("Вы нажимаете слишком быстро, сделайте передышку",
-            "Вы нажимаете слишком быстро. Сделайте передышку!",
-            "You're tapping too fast. Take a break.", "You are tapping too fast. Take a break.")) {
-            val label = Rules.normalize(message)
-            assertEquals("LIMIT", Rules.classify(feed + label, false, false).name)
-            assertEquals("LIMIT", Rules.classify(listOf(label), true, true, knownFeedWindow = true).name)
-        }
+    @Test fun staleForeignEventDoesNotOverrideActualForeground() {
+        val target = "com.zhiliaoapp.musically"
+        assertEquals(WindowDecision.READY, Rules.foreground(target, target, false))
+        assertEquals(WindowDecision.READY, Rules.foreground(target, target, true))
+        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.launcher", true))
+        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.settings", true))
     }
 
-    @Test fun pacingHonorsRestAndMinimumInterval() {
-        val pace = ActionPacer()
-        assertEquals(0L, pace.waitTime(1000L))
-        pace.acted(1000L)
-        assertEquals(4000L, pace.waitTime(1000L))
-        assertEquals(0L, pace.waitTime(5000L))
-        assertTrue(pace.warned(5100L))
-        assertEquals(30000L, pace.restTime(5100L))
-        assertFalse(pace.warned(6000L))
-        assertEquals(1L, pace.restTime(35099L))
-        assertEquals(0L, pace.restTime(35100L))
-        assertTrue(pace.warned(35100L))
-        assertEquals(30000L, pace.waitTime(35100L))
+    @Test fun clipboardOverlayWaitsWithoutInteractionThenStopsIfPersistent() {
+        val target = "com.zhiliaoapp.musically"
+        assertEquals(WindowDecision.WAIT, Rules.foreground(target, "com.android.systemui", true))
+        assertEquals(WindowDecision.WAIT, Rules.foreground(target, null, true))
+        assertEquals(WindowDecision.STOP, Rules.foreground(target, "com.android.systemui", false))
+        assertEquals(WindowDecision.STOP, Rules.foreground(target, null, false))
+        assertEquals(WindowDecision.WAIT, Rules.focusedWindow("com.android.systemui", false, true))
+        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.systemui", false, false))
+        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.systemui", true, true))
+        assertEquals(WindowDecision.STOP, Rules.focusedWindow("com.android.permissioncontroller", false, true))
+        assertEquals(WindowDecision.STOP, Rules.focusedWindow(null, false, true))
     }
-
-    @Test fun favoriteSelectionIsOptIn() {
-        assertFalse((0..4).any { Rules.chooseFavorite(false, it) })
-        assertEquals(1, (0..4).count { Rules.chooseFavorite(true, it) })
-        assertTrue(Rules.saved("remove from favorites"))
-        assertTrue(Rules.saved("удалить из избранного"))
+    @Test fun groupLiveRequiresLongSwipeWithoutVideoActions() {
+        val group = listOf("ведущий", "запросить", "нажмите для просмотра")
+        assertEquals(Screen.LIVE, Rules.classify(group, false, false, knownFeedWindow = true))
+        assertEquals(Screen.UNKNOWN, Rules.classify(group, false, true, knownFeedWindow = true))
+        assertEquals(Screen.FEED, Rules.classify(listOf("рекомендации", "лайк", "поделиться", "ведущий"), false, false))
+        assertTrue(Rules.longSkip(Screen.LIVE))
+        assertTrue(Rules.liveBadge("сейчас в эфире. нажмите для просмотра", false))
     }
-
-    @Test fun favoriteOnlyNotDownloadOrRemove() {
-        assertEquals("SAVE", Rules.button(Rules.normalize("Добавить в избранное"))?.name)
-        assertEquals("SAVE", Rules.button(Rules.normalize("Add to Favorites, button"))?.name)
-        assertNull(Rules.button("сохранить видео"))
-        assertNull(Rules.button("download video"))
-        assertNull(Rules.button("remove from favorites"))
-        assertNull(Rules.button("удалить из избранного"))
-    }
-
 }

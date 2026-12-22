@@ -1,7 +1,7 @@
 name: Android
 on:
   push:
-    branches: [main]
+    branches: [main, fix/actual-window-exit]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -94,53 +94,12 @@ jobs:
           python3 - "$RUNNER_TEMP/photo-smoke.log" <<'PY'
           import sys, re
           log = open(sys.argv[1], encoding="utf-8").read()
-          steps = re.findall(r"\b(liked|share|copied|swipe|wrong-recipient|survey-response|favorite)=(\d+)", log)
+          steps = re.findall(r"\b(liked|share|copied|swipe|wrong-recipient|survey-response)=(\d+)", log)
           expected = [(action, str(i)) for i in range(1, 7)
                       for action in (("liked", "share", "copied", "swipe") if i in (1,6) else ("swipe",))]
           assert steps[:len(expected)] == expected, (expected, steps)
-          print("SURVEY SMOKE PASS: photo posts and survey skipped using long swipe; no answer sent; videos before and after reached.")
-          PY
-          adb shell am force-stop dev.progrev.app
-          adb shell am force-stop com.zhiliaoapp.musically
-          adb shell am start -W -n com.zhiliaoapp.musically/dev.progrev.simulator.FeedActivity --es variant limit
-          adb shell am force-stop com.zhiliaoapp.musically
-          adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
-          adb shell settings put secure accessibility_enabled 1
-          adb logcat -c
-          ready=0
-          for i in $(seq 1 8); do
-            adb shell am start -W -n dev.progrev.app/.MainActivity
-            sleep 2
-            adb shell uiautomator dump /sdcard/pace-window.xml
-            adb pull /sdcard/pace-window.xml "$RUNNER_TEMP/survey-diag/pace-window.xml"
-            if coords=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; n=next((n for n in E.parse(sys.argv[1]).iter("node") if "Запустить автоцикл" in n.get("text","")),None); assert n is not None; a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+c)//2,(b+d)//2)' "$RUNNER_TEMP/survey-diag/pace-window.xml"); then
-              read -r x y <<< "$coords"
-              ready=1
-              break
-            fi
-            adb shell settings put secure enabled_accessibility_services dev.progrev.app/dev.progrev.app.FeedService
-            adb shell settings put secure accessibility_enabled 1
-          done
-          test "$ready" = 1
-          adb shell input tap "$x" "$y"
-          for i in $(seq 1 55); do
-            adb logcat -d -v epoch -s TestFeed:I > "$RUNNER_TEMP/pace-smoke.log"
-            if grep -q 'copied=3$' "$RUNNER_TEMP/pace-smoke.log"; then break; fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/pace-smoke.log"
-          python3 - "$RUNNER_TEMP/pace-smoke.log" <<'PY'
-          import re, sys
-          entries = [(float(t), a, int(i)) for t,a,i in re.findall(
-              r"^\s*(\d+\.\d+)\s+.*?\b(liked|share|copied|swipe|favorite|speed-warning)=(\d+)\s*$",
-              open(sys.argv[1],encoding="utf-8").read(),re.M)]
-          expected = [("liked",1),("speed-warning",1),("swipe",1),("swipe",2),
-                      ("liked",3),("share",3),("copied",3)]
-          assert [(a,i) for t,a,i in entries[:len(expected)]] == expected, entries
-          assert entries[2][0]-entries[1][0] >= 29.9, entries
-          assert entries[5][0]-entries[4][0] >= 3.9, entries
-          assert entries[6][0]-entries[5][0] >= 3.9, entries
-          print("PACE SMOKE PASS: 30-second rest; no repeated action on limited video; paced actions; favorites disabled.")
+          assert "live-gesture-intercepted=4" in log, log
+          print("LIVE SMOKE PASS: photos, group LIVE retry, survey and video transition.")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

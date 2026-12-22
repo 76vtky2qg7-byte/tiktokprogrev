@@ -1,9 +1,21 @@
 package dev.progrev.app
 
-enum class Screen { FEED, PHOTO, LIVE, SURVEY, LIMIT, ERROR, UNKNOWN }
-enum class Action { LIKE, SHARE, COPY, SAVE }
+enum class Screen { FEED, PHOTO, LIVE, SURVEY, ERROR, UNKNOWN }
+enum class Action { LIKE, SHARE, COPY }
+
+enum class WindowDecision { READY, WAIT, STOP }
 
 object Rules {
+    fun foreground(target: String, active: String?, clipboardPending: Boolean): WindowDecision = when {
+        active == target -> WindowDecision.READY
+        clipboardPending && (active == null || active == "com.android.systemui") -> WindowDecision.WAIT
+        else -> WindowDecision.STOP
+    }
+
+    fun focusedWindow(otherPackage: String?, inputMethod: Boolean, clipboardPending: Boolean): WindowDecision =
+        if (!inputMethod && clipboardPending && otherPackage == "com.android.systemui") WindowDecision.WAIT
+        else WindowDecision.STOP
+
     private val whitespace = Regex("[\\s\\p{Z}]+")
     private val quotes = Regex("[«»„“”\"‘’]")
     private val like = Regex("^(лайк|нравится|мне нравится|поставить лайк|оценить видео|поставить (отметку )?нравится|отметить как понравившееся|like|like video|like this video)([ ,.:·].*)?$")
@@ -12,17 +24,6 @@ object Rules {
     private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
     private val comments = Regex("^(комментарии|прочитать или оставить комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
     private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link|ссылка|link)(,? (кнопка|button))?$")
-
-    private val save = Regex("^(добавить в избранное|добавить видео в избранное|add to favorites|add video to favorites|favorite video|bookmark video)([ ,.:·].*)?$")
-    private val saved = Regex("^(удалить из избранного|убрать из избранного|в избранном|добавлено в избранное|remove from favorites|remove video from favorites|added to favorites|video favorited|remove bookmark|bookmarked)([ ,.:·].*)?$")
-
-    fun saved(label: String) = saved.matches(label)
-    fun rateLimited(labels: List<String>) = labels.any {
-        (it.contains("слишком быстро") && (it.contains("нажимаете") || it.contains("действия"))) ||
-            it.contains("tapping too fast") || it.contains("too many attempts") ||
-            it.contains("слишком много попыток") || it.contains("you're going too fast")
-    }
-    fun chooseFavorite(enabled: Boolean, draw: Int) = enabled && draw == 0
 
     fun normalize(text: CharSequence): String {
         val label = whitespace.replace(quotes.replace(text.take(240), ""), " ").trim().lowercase()
@@ -60,7 +61,6 @@ object Rules {
         like.matches(label) -> Action.LIKE
         share.matches(label) -> Action.SHARE
         copy.matches(label) -> Action.COPY
-        save.matches(label) -> Action.SAVE
         else -> null
     }
 
@@ -77,17 +77,28 @@ object Rules {
         return send && yes && no && (question || (partial && unsure))
     }
 
-    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY
-    fun skipOnly(screen: Screen) = longSkip(screen) || screen == Screen.LIVE
+    private fun marker(label: String, prefix: String): Boolean =
+        label == prefix || label.startsWith("$prefix,") || label.startsWith("$prefix.") ||
+            label.startsWith("$prefix:") || label.startsWith("$prefix ·")
+
+    fun groupLive(labels: List<String>): Boolean {
+        val preview = labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") }
+        val host = labels.any { marker(it, "ведущий") || marker(it, "host") }
+        val request = labels.any { marker(it, "запросить") || marker(it, "request") }
+        val status = labels.any { marker(it, "сейчас в эфире") || marker(it, "live now") }
+        return (preview && (host || request || status)) || (host && request)
+    }
+
+    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
+    fun skipOnly(screen: Screen) = longSkip(screen)
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
-        if (rateLimited(labels)) return Screen.LIMIT
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
         if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
-        if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
+        if (liveBadge || groupLive(labels)) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
@@ -102,27 +113,8 @@ object Rules {
         SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
-        val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
+        val name = live.firstOrNull { marker(label, it) } ?: return false
         return !(inHeader && name == "live")
-    }
-}
-
-class ActionPacer {
-    private var nextAction = 0L
-    private var restUntil = 0L
-
-    fun waitTime(now: Long) = (nextAction - now).coerceAtLeast(0L)
-    fun restTime(now: Long) = (restUntil - now).coerceAtLeast(0L)
-
-    fun acted(now: Long) {
-        nextAction = now + 4000L
-    }
-
-    fun warned(now: Long): Boolean {
-        if (restTime(now) > 0) return false
-        restUntil = now + 30000L
-        nextAction = maxOf(nextAction, restUntil)
-        return true
     }
 }
 

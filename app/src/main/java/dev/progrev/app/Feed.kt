@@ -17,7 +17,6 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private var truncated = false
     private var likedTarget: AccessibilityNodeInfo? = null
     private var comments: AccessibilityNodeInfo? = null
-    private var alreadySaved = false
     val needsLogin get() = Rules.loginRequired(labels)
     val obstructed get() = blocked || Rules.isBlocked(labels)
     val missing: String get() = when {
@@ -36,7 +35,6 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         private set
     val canShare get() = screen != Screen.SURVEY && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
     val canCopy get() = screen != Screen.SURVEY && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
-    val canSave get() = screen == Screen.FEED && !alreadySaved && Action.SAVE in targets && Action.SAVE !in ambiguous && !obstructed && !truncated
     val screen: Screen
     val identity: String
 
@@ -45,7 +43,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
         screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photo)
-        val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.saved(it) && !Rules.isComments(it) &&
+        val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
             (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
         identity = when (screen) {
@@ -84,12 +82,10 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
                     alreadyLiked = true
                     likedTarget = target
                 }
-                if (Rules.saved(s)) alreadySaved = true
                 val key = Rules.button(s) ?: continue
                 if (target != null && target.isVisibleToUser) {
                     if (key == Action.LIKE && (node.isSelected || target.isSelected ||
                             checked(node) || checked(target))) alreadyLiked = true
-                    if (key == Action.SAVE && (node.isSelected || target.isSelected || checked(node) || checked(target))) alreadySaved = true
                     val existing = targets[key]
                     if (existing == null) targets[key] = target
                     else if (existing != target && existing !in ancestors) ambiguous.add(key)
@@ -104,9 +100,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         ancestors.removeAt(ancestors.lastIndex)
     }
 
-    fun click(action: Action): Boolean = screen !in setOf(Screen.SURVEY, Screen.ERROR, Screen.LIMIT) && !blocked && !truncated && action !in ambiguous &&
+    fun click(action: Action): Boolean = screen != Screen.SURVEY && !blocked && !truncated && action !in ambiguous &&
         !(action == Action.LIKE && alreadyLiked) &&
-        !(action == Action.SAVE && !canSave) &&
         targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 
     companion object {

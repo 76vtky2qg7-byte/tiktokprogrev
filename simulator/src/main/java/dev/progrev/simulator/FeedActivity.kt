@@ -18,6 +18,7 @@ class FeedActivity : Activity() {
     private var index = 1
     private var startY = 0f
     private var frozen = false
+    private var interceptedLive = false
     private val variant by lazy { getPreferences(MODE_PRIVATE).getString("variant", "basic") }
     private val rich get() = variant == "rich" || variant == "slow"
     private val likedLabel get() = when {
@@ -27,21 +28,22 @@ class FeedActivity : Activity() {
     }
     private lateinit var title: TextView
     private lateinit var like: Button
-    private lateinit var favorite: Button
     private lateinit var likeGroup: LinearLayout
     private lateinit var actions: LinearLayout
     private lateinit var photoMarker: TextView
+    private lateinit var groupLiveControls: LinearLayout
     private lateinit var survey: LinearLayout
     private val surveyPage get() = variant == "photos" && index % 6 == 5
     private val photoPage get() = variant == "photos" && index % 6 in 2..3
     private val livePage get() = if (variant == "photos") index % 6 == 4 else index % 3 == 2
 
     private fun drawPage() {
-        title.text = if (surveyPage) "Это видео слишком похоже на рекламу?" else if (photoPage) "Фотопост №$index" else if (livePage) "LIVE" else "Ролик №$index"
+        title.text = if (surveyPage) "Это видео слишком похоже на рекламу?" else if (photoPage) "Фотопост №$index" else if (livePage && variant == "photos") "Групповой эфир" else if (livePage) "LIVE" else "Ролик №$index"
         photoMarker.text = if (index % 6 == 2) "Фото 1 из 5" else "Photo mode"
         photoMarker.visibility = if (photoPage) View.VISIBLE else View.GONE
         survey.visibility = if (surveyPage) View.VISIBLE else View.GONE
-        actions.visibility = if (surveyPage || (photoPage && index % 6 == 2)) View.GONE else View.VISIBLE
+        groupLiveControls.visibility = if (livePage && variant == "photos") View.VISIBLE else View.GONE
+        actions.visibility = if (surveyPage || (livePage && variant == "photos") || (photoPage && index % 6 == 2)) View.GONE else View.VISIBLE
         title.setBackgroundColor(Color.parseColor(when (index % 3) {
             1 -> "#204066"
             2 -> "#702245"
@@ -49,7 +51,6 @@ class FeedActivity : Activity() {
         }))
         like.text = if (index == 4) likedLabel else if (rich) "Поставить отметку «Нравится»" else "Лайк"
         likeGroup.contentDescription = if (rich && index != 4) "Like video. 171.0K likes" else null
-        favorite.text = "Добавить в избранное"
         Log.i("TestFeed", "page=$index")
     }
 
@@ -70,6 +71,13 @@ class FeedActivity : Activity() {
         page.addView(title, LinearLayout.LayoutParams(-1, 0, 1f))
         photoMarker = TextView(this).apply { gravity = Gravity.CENTER; textSize = 18f }
         page.addView(photoMarker)
+        groupLiveControls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            for (label in listOf("Ведущий", "Запросить", "Нажмите для просмотра")) {
+                addView(TextView(context).apply { text = label; gravity = Gravity.CENTER })
+            }
+        }
+        page.addView(groupLiveControls)
         fun row() = LinearLayout(this).also { page.addView(it) }
         fun LinearLayout.button(name: String, run: () -> Unit): Button {
             val btn = Button(context).apply {
@@ -89,20 +97,9 @@ class FeedActivity : Activity() {
                     likeGroup.contentDescription = null
                 }
                 Log.i("TestFeed", "liked=$index")
-                if (variant == "limit" && index == 1) {
-                    title.text = "Вы нажимаете слишком быстро, сделайте передышку"
-                    Log.i("TestFeed", "speed-warning=$index")
-                    title.postDelayed({
-                        if (index == 1) title.text = "Ролик №$index"
-                    }, 5000L)
-                }
             }
             like = likeGroup.button("Лайк") { likeCurrent() }
             if (rich) likeGroup.setOnClickListener { likeCurrent() }
-            favorite = button("Добавить в избранное") {
-                favorite.text = "Удалить из избранного"
-                Log.i("TestFeed", "favorite=$index")
-            }
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 val dialog = AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
@@ -148,7 +145,12 @@ class FeedActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
-        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage) .60f else .25f)) {
+        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage || (livePage && variant == "photos")) .60f else .25f)) {
+            if (livePage && variant == "photos" && !interceptedLive) {
+                interceptedLive = true
+                Log.i("TestFeed", "live-gesture-intercepted=$index")
+                return true
+            }
             Log.i("TestFeed", "swipe=$index")
             if (!frozen) {
                 index++
