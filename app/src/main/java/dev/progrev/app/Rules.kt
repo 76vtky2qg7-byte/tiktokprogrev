@@ -10,7 +10,7 @@ object Rules {
     private val unlike = Regex("^(убрать (лайк|отметку нравится)|снять лайк|убрать отметку мне нравится|снять отметку нравится|отменить (лайк|отметку нравится)|вы поставили лайк|unlike|liked)([ ,.:·].*)?$")
     private val share = Regex("^(поделиться|share)([ ,.:·].*)?$")
     private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
-    private val comments = Regex("^(комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
+    private val comments = Regex("^(комментарии|прочитать или оставить комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
     private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link)(,? (кнопка|button))?$")
 
     fun normalize(text: CharSequence): String {
@@ -33,7 +33,8 @@ object Rules {
             it == "войдите в tiktok" || it == "sign up for tiktok" || it == "регистрация в tiktok"
     }
 
-    fun liked(label: String) = unlike.matches(label)
+    fun liked(label: String) = label == "video liked" || label == "вам понравилось это видео" ||
+        unlike.matches(label)
     fun isNavigation(label: String) = nav.matches(label)
     fun isComments(label: String) = comments.matches(label)
     fun isBlocked(labels: List<String>) = labels.any { it in excluded }

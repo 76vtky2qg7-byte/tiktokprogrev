@@ -165,30 +165,32 @@ class FeedService : AccessibilityService() {
                 if (s.paused) return schedule(800)
             }
             Step.MENU -> {
-                if (now >= deadline) return stop("Команда копирования не найдена")
                 if (feed.canCopy) {
                     if (!feed.click(Action.COPY)) return stop("Не удалось нажать «Скопировать ссылку»")
                     store.log("Нажато «Скопировать ссылку»")
-                    clipboardUntil = now + 2500
+                    clipboardUntil = elapsedRealtime() + 3000
                     step = Step.RETURN
-                    deadline = now + 4000
-                }
+                    deadline = elapsedRealtime() + 8000
+                } else if (now >= deadline) return stop("Команда копирования не найдена")
                 return schedule(350)
             }
             Step.RETURN -> {
-                if (now >= deadline) return stop("Лента не вернулась после копирования")
-                if (feed.windowId != windowId || feed.canCopy || feed.screen == Screen.UNKNOWN)
+                if (feed.windowId != windowId || feed.canCopy || feed.screen == Screen.UNKNOWN) {
+                    if (now >= deadline) return stop("Лента не вернулась после копирования")
                     return schedule(350)
+                }
                 if (feed.identity != current || feed.screen != Screen.FEED)
                     return stop("Ролик изменился после копирования")
                 return swipe(feed, s)
             }
             Step.LIKE_SENT -> {
                 if (feed.identity != current || feed.screen != Screen.FEED) return stop("Ролик изменился")
-                if (now >= deadline) return stop("Лайк не подтверждён интерфейсом")
-                if (!feed.alreadyLiked) return schedule(300)
+                if (!feed.alreadyLiked) {
+                    if (now >= deadline) return stop("Лайк не подтверждён интерфейсом")
+                    return schedule(300)
+                }
                 store.log("Лайк установлен")
-                return share(feed, now)
+                return share(feed)
             }
             Step.WATCH -> Unit
         }
@@ -204,19 +206,20 @@ class FeedService : AccessibilityService() {
         if (now < due) return schedule(minOf(1000L, due - now, s.remaining))
         if (feed.alreadyLiked) {
             store.log("Лайк уже стоит")
-            return share(feed, now)
+            return share(feed)
         }
         if (!feed.click(Action.LIKE)) return stop("Кнопка лайка недоступна")
+        store.log("Нажато «Лайк»")
         step = Step.LIKE_SENT
-        deadline = now + 3500
+        deadline = elapsedRealtime() + 6000
         schedule(350)
     }
 
-    private fun share(feed: Feed, now: Long) {
+    private fun share(feed: Feed) {
         if (!feed.click(Action.SHARE)) return stop("Кнопка «Поделиться» недоступна")
         store.log("Нажато «Поделиться»")
         step = Step.MENU
-        deadline = now + 4000
+        deadline = elapsedRealtime() + 8000
         schedule(350)
     }
 

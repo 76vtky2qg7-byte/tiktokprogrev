@@ -27,7 +27,7 @@ class Feed(root: AccessibilityNodeInfo) {
             "вкладка".takeUnless { labels.any(Rules::isNavigation) },
             "лайк".takeUnless { alreadyLiked || Action.LIKE in targets },
             "поделиться".takeUnless { Action.SHARE in targets },
-            "комментарии".takeIf { comments == null }
+            "комментарии".takeIf { comments == null && labels.none(Rules::isNavigation) }
         ).joinToString(", ").ifEmpty { "нет данных о ролике" }
     }
     var alreadyLiked = false

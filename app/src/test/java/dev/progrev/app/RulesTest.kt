@@ -22,6 +22,25 @@ class RulesTest {
         assertTrue(Rules.liked(Rules.normalize("Убрать отметку «Нравится», кнопка")))
         assertEquals(Action.COPY, Rules.button(Rules.normalize("Копировать ссылку, кнопка")))
     }
+    @Test fun likedStatusKeepsSameFeed() {
+        for ((like, status, comments) in listOf(
+            Triple("Like video. 87.5K likes", "Video liked", "Read or add comments. 713 comments"),
+            Triple("Поставить лайк. Число лайков: 87,5 тыс.", "Вам понравилось это видео",
+                "Прочитать или оставить комментарии. Число комментариев: 713")
+        )) {
+            val before = listOf("Рекомендации", "Поделиться видео", comments, like).map(Rules::normalize)
+            val after = before.dropLast(1) + Rules.normalize(status)
+            assertTrue(Rules.isComments(before[2]))
+            assertEquals(Action.LIKE, Rules.button(before.last()))
+            assertTrue(Rules.liked(after.last()))
+            assertNull(Rules.button(after.last()))
+            assertEquals(Screen.FEED, Rules.classify(before, false, false))
+            assertEquals(Screen.FEED, Rules.classify(after, false, false))
+        }
+        assertFalse(Rules.liked("вы убрали лайк с этого видео"))
+        assertFalse(Rules.liked("video unliked"))
+    }
+
     @Test fun officialFeedControls() {
         val labels = listOf("Home", "For You", "Like video. 171.0K likes",
             "Read or add comments. 192 comments", "Share video. 783 shares").map(Rules::normalize)

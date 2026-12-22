@@ -19,7 +19,11 @@ class FeedActivity : Activity() {
     private var frozen = false
     private val variant by lazy { getPreferences(MODE_PRIVATE).getString("variant", "basic") }
     private val rich get() = variant == "rich" || variant == "slow"
-    private val likedLabel get() = if (rich) "Убрать отметку «Нравится», кнопка" else "Убрать лайк"
+    private val likedLabel get() = when {
+        !rich -> "Убрать лайк"
+        index % 2 == 0 -> "Video liked"
+        else -> "Вам понравилось это видео"
+    }
     private lateinit var title: TextView
     private lateinit var like: Button
     private lateinit var likeGroup: LinearLayout
@@ -73,12 +77,15 @@ class FeedActivity : Activity() {
             if (rich) likeGroup.setOnClickListener { likeCurrent() }
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
-                AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
+                val dialog = AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
                     .setItems(arrayOf("Скопировать ссылку")) { _, _ ->
                         getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Демо", "https://example.org/$index"))
                         Log.i("TestFeed", "copied=$index")
-                    }.show()
+                    }.create()
+                if (variant == "slow" && index == 1) {
+                    postDelayed({ if (!isFinishing && !isDestroyed) dialog.show() }, 4500)
+                } else dialog.show()
             }
         }
         row().apply {
