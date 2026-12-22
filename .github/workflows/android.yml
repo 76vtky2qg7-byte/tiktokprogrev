@@ -125,10 +125,7 @@ jobs:
           adb shell input tap "$x" "$y"
           for i in $(seq 1 55); do
             adb logcat -d -v epoch -s TestFeed:I > "$RUNNER_TEMP/pace-smoke.log"
-            if grep -q 'copied=3
-          path: ${{ runner.temp }}/survey-diag/
-          if-no-files-found: ignore
- "$RUNNER_TEMP/pace-smoke.log"; then break; fi
+            if grep -q 'copied=3$' "$RUNNER_TEMP/pace-smoke.log"; then break; fi
             sleep 2
           done
           cat "$RUNNER_TEMP/pace-smoke.log"
