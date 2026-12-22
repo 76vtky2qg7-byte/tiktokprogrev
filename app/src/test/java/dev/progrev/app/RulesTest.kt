@@ -116,6 +116,7 @@ class RulesTest {
         }
         assertEquals(Screen.UNKNOWN, Rules.classify(listOf("unknown"), false, false, knownFeedWindow = true))
         assertFalse(Rules.liveBadge("live", true))
+        assertTrue(Rules.liveBadge("нажмите, чтобы посмотреть прямой эфир, кнопка", false))
         assertEquals(Screen.ERROR, Rules.classify(listOf("captcha"), true, false, knownFeedWindow = true))
     }
     @Test fun neverSendToRecipient() {

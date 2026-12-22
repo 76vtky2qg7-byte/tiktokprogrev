@@ -62,8 +62,8 @@ object Rules {
     }
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
-        val name = label.substringBefore(", ")
-        return name in live && !(inHeader && name == "live")
+        val name = live.firstOrNull { label == it || label.startsWith("$it, ") } ?: return false
+        return !(inHeader && name == "live")
     }
 }
 
