@@ -24,7 +24,11 @@ object Rules {
         "нет интернета", "не удалось загрузить", "something went wrong", "network error", "try again",
         "no internet", "verify to continue", "подтвердите, что вы", "captcha")
     private val live = setOf("live", "прямой эфир", "в прямом эфире", "смотреть live", "watch live",
-        "войти в эфир", "нажмите, чтобы смотреть live", "tap to watch live")
+        "войти в эфир", "нажмите, чтобы смотреть live", "tap to watch live",
+        "смотреть прямой эфир", "смотреть трансляцию", "смотреть эфир", "смотреть трансляцию live",
+        "нажмите, чтобы посмотреть live", "нажмите, чтобы посмотреть прямой эфир",
+        "нажмите, чтобы смотреть прямой эфир", "нажмите, чтобы войти в эфир",
+        "tap to enter live", "watch live now", "join live")
     private val excluded = setOf("изменить профиль", "войти", "log in",
         "настройки", "settings", "закрыть", "close", "отмена", "cancel")
 
@@ -46,11 +50,12 @@ object Rules {
         else -> null
     }
 
-    fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false): Screen {
+    fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
+                 knownFeedWindow: Boolean = false): Screen {
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
-        if (liveBadge) return if (navigation || actionGroup) Screen.LIVE else Screen.UNKNOWN
+        if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
         return if (controls) Screen.FEED else Screen.UNKNOWN

@@ -3,7 +3,7 @@ package dev.progrev.app
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 
-class Feed(root: AccessibilityNodeInfo) {
+class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     val windowId = root.windowId
     val bounds = Rect().also(root::getBoundsInScreen)
     private val labels = mutableListOf<String>()
@@ -41,7 +41,7 @@ class Feed(root: AccessibilityNodeInfo) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        screen = Rules.classify(labels, live, blocked || truncated, actions)
+        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow)
         identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
             it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")

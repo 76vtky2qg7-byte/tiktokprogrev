@@ -110,7 +110,7 @@ class FeedService : AccessibilityService() {
             stop("Постороннее окно")
             return null
         }
-        return Feed(root).also {
+        return Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen).also {
             if (it.screen == Screen.ERROR) stop("Ошибка в ленте")
         }.takeIf { session != null }
     }

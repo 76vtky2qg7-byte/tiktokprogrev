@@ -101,6 +101,17 @@ class RulesTest {
         assertEquals(Screen.LIVE, Rules.classify(listOf("рекомендации", "прямой эфир"), true, false))
         assertEquals(Screen.UNKNOWN, Rules.classify(listOf("live"), true, false))
     }
+    @Test fun recognizedLiveInEstablishedFeedNeedsNoOtherButtons() {
+        for (label in listOf("LIVE", "Нажмите, чтобы посмотреть прямой эфир", "Watch LIVE now", "Смотреть трансляцию")) {
+            val normalized = Rules.normalize(label)
+            assertTrue(Rules.liveBadge(normalized, false))
+            assertEquals(Screen.LIVE, Rules.classify(listOf(normalized), true, false, knownFeedWindow = true))
+            assertEquals(Screen.UNKNOWN, Rules.classify(listOf(normalized), true, true, knownFeedWindow = true))
+        }
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("unknown"), false, false, knownFeedWindow = true))
+        assertFalse(Rules.liveBadge("live", true))
+        assertEquals(Screen.ERROR, Rules.classify(listOf("captcha"), true, false, knownFeedWindow = true))
+    }
     @Test fun neverSendToRecipient() {
         assertNull(Rules.button("отправить"))
         assertNull(Rules.button("send"))
