@@ -36,9 +36,14 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           command -v adb
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/photo-avds"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/photo-android"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n photo-regression -k "system-images;android-33;google_apis;x86_64" --force
+          test -f "$ANDROID_AVD_HOME/photo-regression.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd photo-regression -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'rc=$?; if [ $rc != 0 ]; then tail -100 "$RUNNER_TEMP/emulator.log" || true; adb logcat -d -s AndroidRuntime:E TestFeed:I || true; fi; adb emu kill || true' EXIT
+          trap 'rc=$?; if [ $rc != 0 ]; then tail -100 "$RUNNER_TEMP/emulator.log" || true; timeout 10 adb logcat -d -s AndroidRuntime:E TestFeed:I || true; fi; timeout 10 adb emu kill || true' EXIT
           timeout 300 adb wait-for-device
           for i in $(seq 1 90); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
