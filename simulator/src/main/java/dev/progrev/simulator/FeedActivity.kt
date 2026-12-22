@@ -22,6 +22,7 @@ class FeedActivity : Activity() {
     private val likedLabel get() = if (rich) "Убрать отметку «Нравится», кнопка" else "Убрать лайк"
     private lateinit var title: TextView
     private lateinit var like: Button
+    private lateinit var likeGroup: LinearLayout
 
     private fun drawPage() {
         title.text = if (index % 3 == 2) "LIVE" else "Ролик №$index"
@@ -31,6 +32,7 @@ class FeedActivity : Activity() {
             else -> "#125748"
         }))
         like.text = if (index == 4) likedLabel else if (rich) "Поставить отметку «Нравится»" else "Лайк"
+        likeGroup.contentDescription = if (rich && index != 4) "Like video. 171.0K likes" else null
         Log.i("TestFeed", "page=$index")
     }
 
@@ -60,10 +62,15 @@ class FeedActivity : Activity() {
             return btn
         }
         row().apply {
-            like = button("Лайк") {
+            likeGroup = LinearLayout(context)
+            addView(likeGroup, LinearLayout.LayoutParams(0, -2, 1f))
+            fun likeCurrent() {
                 like.text = likedLabel
+                likeGroup.contentDescription = null
                 Log.i("TestFeed", "liked=$index")
             }
+            like = likeGroup.button("Лайк") { likeCurrent() }
+            if (rich) likeGroup.setOnClickListener { likeCurrent() }
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")

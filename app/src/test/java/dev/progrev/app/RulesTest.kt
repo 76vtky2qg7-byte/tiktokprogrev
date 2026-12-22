@@ -22,6 +22,14 @@ class RulesTest {
         assertTrue(Rules.liked(Rules.normalize("Убрать отметку «Нравится», кнопка")))
         assertEquals(Action.COPY, Rules.button(Rules.normalize("Копировать ссылку, кнопка")))
     }
+    @Test fun officialFeedControls() {
+        val labels = listOf("Home", "For You", "Like video. 171.0K likes",
+            "Read or add comments. 192 comments", "Share video. 783 shares").map(Rules::normalize)
+        assertEquals(Screen.FEED, Rules.classify(labels, false, false))
+        assertEquals(Action.LIKE, Rules.button(labels[2]))
+        assertTrue(Rules.isComments(labels[3]))
+        assertEquals(Action.SHARE, Rules.button(labels[4]))
+    }
     @Test fun combinedEnglishLabels() {
         val labels = listOf("Selected, For You, tab", "Button, Like video", "Share, 28 shares").map(Rules::normalize)
         assertEquals(Screen.FEED, Rules.classify(labels, false, false))

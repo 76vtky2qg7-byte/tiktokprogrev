@@ -9,6 +9,7 @@ class Feed(root: AccessibilityNodeInfo) {
     private val labels = mutableListOf<String>()
     private val targets = mutableMapOf<Action, AccessibilityNodeInfo>()
     private val ambiguous = mutableSetOf<Action>()
+    private val ancestors = ArrayList<AccessibilityNodeInfo>()
     private var blocked = false
     private var live = false
     private var nodes = 0
@@ -40,7 +41,8 @@ class Feed(root: AccessibilityNodeInfo) {
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
         screen = Rules.classify(labels, live, blocked || truncated, actions)
-        identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) && it.any(Char::isLetter) && !it.matches(TIME) }
+        identity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
+            it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
     }
 
@@ -75,14 +77,18 @@ class Feed(root: AccessibilityNodeInfo) {
                 if (target != null && target.isVisibleToUser) {
                     if (key == Action.LIKE && (node.isSelected || target.isSelected ||
                             checked(node) || checked(target))) alreadyLiked = true
-                    if (targets.put(key, target)?.let { it != target } == true) ambiguous.add(key)
+                    val existing = targets[key]
+                    if (existing == null) targets[key] = target
+                    else if (existing != target && existing !in ancestors) ambiguous.add(key)
                 }
             }
         }
+        ancestors.add(node)
         for (i in 0 until node.childCount) {
             if (truncated) break
             node.getChild(i)?.let { read(it, depth + 1, target) }
         }
+        ancestors.removeAt(ancestors.lastIndex)
     }
 
     fun click(action: Action): Boolean = !blocked && !truncated && action !in ambiguous &&
@@ -90,6 +96,7 @@ class Feed(root: AccessibilityNodeInfo) {
         targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 
     companion object {
+        private val COUNT = Regex("[\\d., ]+(k|m|b|тыс|млн|млрд)\\.?")
         private val TIME = Regex(".*\\d+[:/]\\d+.*")
     }
 }
