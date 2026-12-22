@@ -30,14 +30,17 @@ class FeedActivity : Activity() {
     private lateinit var likeGroup: LinearLayout
     private lateinit var actions: LinearLayout
     private lateinit var photoMarker: TextView
-    private val photoPage get() = variant == "photos" && index % 5 in 2..3
-    private val livePage get() = if (variant == "photos") index % 5 == 4 else index % 3 == 2
+    private lateinit var survey: LinearLayout
+    private val surveyPage get() = variant == "photos" && index % 6 == 5
+    private val photoPage get() = variant == "photos" && index % 6 in 2..3
+    private val livePage get() = if (variant == "photos") index % 6 == 4 else index % 3 == 2
 
     private fun drawPage() {
-        title.text = if (photoPage) "Фотопост №$index" else if (livePage) "LIVE" else "Ролик №$index"
-        photoMarker.text = if (index % 5 == 2) "Фото 1 из 5" else "Photo mode"
+        title.text = if (surveyPage) "Это видео слишком похоже на рекламу?" else if (photoPage) "Фотопост №$index" else if (livePage) "LIVE" else "Ролик №$index"
+        photoMarker.text = if (index % 6 == 2) "Фото 1 из 5" else "Photo mode"
         photoMarker.visibility = if (photoPage) View.VISIBLE else View.GONE
-        actions.visibility = if (photoPage && index % 5 == 2) View.GONE else View.VISIBLE
+        survey.visibility = if (surveyPage) View.VISIBLE else View.GONE
+        actions.visibility = if (surveyPage || (photoPage && index % 6 == 2)) View.GONE else View.VISIBLE
         title.setBackgroundColor(Color.parseColor(when (index % 3) {
             1 -> "#204066"
             2 -> "#702245"
@@ -104,6 +107,17 @@ class FeedActivity : Activity() {
                 } else dialog.show()
             }
         }
+        survey = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            for (label in listOf("Да", "В некоторой степени", "Нет", "Не знаю", "Отправить")) {
+                addView(Button(context).apply {
+                    text = label
+                    isAllCaps = false
+                    setOnClickListener { Log.e("TestFeed", "survey-response=$index") }
+                })
+            }
+        }
+        page.addView(survey)
         row().apply {
             button("Сбой") { title.text = "Ошибка сети" }
             button("Окно") { AlertDialog.Builder(this@FeedActivity).setMessage("Неизвестное окно").show() }
@@ -121,7 +135,7 @@ class FeedActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
-        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage) .60f else .25f)) {
+        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage) .60f else .25f)) {
             Log.i("TestFeed", "swipe=$index")
             if (!frozen) {
                 index++

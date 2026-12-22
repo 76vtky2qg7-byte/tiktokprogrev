@@ -33,8 +33,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     }
     var alreadyLiked = false
         private set
-    val canShare get() = Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
-    val canCopy get() = Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
+    val canShare get() = screen != Screen.SURVEY && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
+    val canCopy get() = screen != Screen.SURVEY && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val screen: Screen
     val identity: String
 
@@ -46,7 +46,11 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
             (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
-        identity = if (screen == Screen.PHOTO) "PHOTO|$contentIdentity" else contentIdentity
+        identity = when (screen) {
+            Screen.PHOTO -> "PHOTO|$contentIdentity"
+            Screen.SURVEY -> "SURVEY|$contentIdentity"
+            else -> contentIdentity
+        }
     }
 
     private fun checked(node: AccessibilityNodeInfo): Boolean {
@@ -96,7 +100,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         ancestors.removeAt(ancestors.lastIndex)
     }
 
-    fun click(action: Action): Boolean = !blocked && !truncated && action !in ambiguous &&
+    fun click(action: Action): Boolean = screen != Screen.SURVEY && !blocked && !truncated && action !in ambiguous &&
         !(action == Action.LIKE && alreadyLiked) &&
         targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 

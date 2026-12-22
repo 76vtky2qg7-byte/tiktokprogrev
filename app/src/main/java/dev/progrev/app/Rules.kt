@@ -1,6 +1,6 @@
 package dev.progrev.app
 
-enum class Screen { FEED, PHOTO, LIVE, ERROR, UNKNOWN }
+enum class Screen { FEED, PHOTO, LIVE, SURVEY, ERROR, UNKNOWN }
 enum class Action { LIKE, SHARE, COPY }
 
 object Rules {
@@ -52,11 +52,28 @@ object Rules {
         else -> null
     }
 
+    fun isSurvey(labels: List<String>): Boolean {
+        val send = labels.any { it == "отправить" || it == "submit" || it == "send" }
+        val yes = labels.any { it == "да" || it == "yes" }
+        val no = labels.any { it == "нет" || it == "no" }
+        val partial = labels.any { it == "в некоторой степени" || it == "somewhat" || it == "to some extent" }
+        val unsure = labels.any { it == "не знаю" || it == "not sure" || it == "i don't know" }
+        val question = labels.any { it.contains("это видео слишком похоже на рекламу") ||
+            it.contains("does this video feel too much like an ad") ||
+            it.contains("does this video look too much like an ad") ||
+            it.contains("is this video too much like an ad") }
+        return send && yes && no && (question || (partial && unsure))
+    }
+
+    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY
+    fun skipOnly(screen: Screen) = longSkip(screen) || screen == Screen.LIVE
+
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
         if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
+        if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
         if (liveBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
@@ -68,7 +85,7 @@ object Rules {
         !outsideContent && (photo.matches(label) || photoPosition.matches(label))
 
     data class SwipeSpec(val start: Float, val end: Float, val duration: Long)
-    fun swipeSpec(screen: Screen) = if (screen == Screen.PHOTO)
+    fun swipeSpec(screen: Screen) = if (longSkip(screen))
         SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {

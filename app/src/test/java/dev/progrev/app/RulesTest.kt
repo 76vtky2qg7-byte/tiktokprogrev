@@ -174,4 +174,38 @@ class RulesTest {
         assertEquals(0, s.viewed)
     }
 
+
+    @Test fun inFeedSurveyIsNotVideoOrUnknown() {
+        val survey = listOf("Рекомендации", "Это видео слишком похоже на рекламу?",
+            "Да", "В некоторой степени", "Нет", "Не знаю", "Отправить").map(Rules::normalize)
+        assertEquals("SURVEY", Rules.classify(survey, false, false).name)
+        assertEquals("SURVEY", Rules.classify(survey + feed, false, false).name)
+        assertEquals("SURVEY", Rules.classify(survey.drop(1), false, false, knownFeedWindow = true).name)
+        assertEquals(Screen.UNKNOWN, Rules.classify(survey.drop(1), false, false))
+        assertEquals(Screen.UNKNOWN, Rules.classify(survey, false, true))
+        assertEquals(Screen.ERROR, Rules.classify(survey + "captcha", false, false))
+        assertNull(Rules.button("отправить"))
+        assertEquals(Screen.UNKNOWN, Rules.classify(listOf("рекомендации", "отправить", "да", "нет"), false, false))
+    }
+
+    @Test fun englishSurveyAndGenericChoices() {
+        val english = listOf("for you", "Does this video feel too much like an ad?", "yes",
+            "somewhat", "no", "not sure", "submit")
+        assertEquals("SURVEY", Rules.classify(english, false, false).name)
+        val russian = listOf("рекомендации", "отправить", "да", "в некоторой степени", "нет", "не знаю")
+        assertEquals("SURVEY", Rules.classify(russian, false, false).name)
+        assertEquals(Screen.UNKNOWN, Rules.classify(russian - "отправить", false, false))
+    }
+
+    @Test fun surveySkipUsesLongSwipeAndIsNotCounted() {
+        val survey = Rules.classify(listOf("рекомендации", "это видео слишком похоже на рекламу?",
+            "да", "нет", "отправить"), false, false)
+        assertEquals("SURVEY", survey.name)
+        assertEquals(Rules.swipeSpec(Screen.PHOTO), Rules.swipeSpec(survey))
+        val session = Session(1000)
+        assertFalse(session.moved(survey, "survey", "survey"))
+        assertTrue(session.moved(survey, "survey", "video"))
+        assertEquals(0, session.viewed)
+    }
+
 }
