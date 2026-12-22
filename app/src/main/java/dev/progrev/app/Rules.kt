@@ -8,7 +8,7 @@ object Rules {
     private val quotes = Regex("[«»„“”\"‘’]")
     private val like = Regex("^(лайк|нравится|мне нравится|поставить лайк|оценить видео|поставить (отметку )?нравится|отметить как понравившееся|like|like video|like this video)([ ,.:·].*)?$")
     private val unlike = Regex("^(убрать (лайк|отметку нравится)|снять лайк|убрать отметку мне нравится|снять отметку нравится|отменить (лайк|отметку нравится)|вы поставили лайк|unlike|liked)([ ,.:·].*)?$")
-    private val share = Regex("^(поделиться|share)([ ,.:·].*)?$")
+    private val share = Regex("^(поделиться( видео)?|share( video)?)([,.:·].*| (кнопка|button)( .*)?)?$")
     private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
     private val comments = Regex("^(комментарии|прочитать или оставить комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
     private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link)(,? (кнопка|button))?$")

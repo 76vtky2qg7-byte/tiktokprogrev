@@ -32,6 +32,7 @@ class Feed(root: AccessibilityNodeInfo) {
     }
     var alreadyLiked = false
         private set
+    val canShare get() = Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
     val canCopy get() = Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val screen: Screen
     val identity: String

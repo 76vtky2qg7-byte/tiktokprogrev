@@ -69,8 +69,10 @@ class FeedActivity : Activity() {
             likeGroup = LinearLayout(context)
             addView(likeGroup, LinearLayout.LayoutParams(0, -2, 1f))
             fun likeCurrent() {
-                like.text = likedLabel
-                likeGroup.contentDescription = null
+                if (variant != "silent") {
+                    like.text = likedLabel
+                    likeGroup.contentDescription = null
+                }
                 Log.i("TestFeed", "liked=$index")
             }
             like = likeGroup.button("Лайк") { likeCurrent() }
@@ -78,7 +80,11 @@ class FeedActivity : Activity() {
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 val dialog = AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
-                    .setItems(arrayOf("Скопировать ссылку")) { _, _ ->
+                    .setItems(arrayOf("WhatsApp", "Telegram", "Скопировать ссылку")) { _, selected ->
+                        if (selected != 2) {
+                            Log.e("TestFeed", "wrong-recipient=$selected")
+                            return@setItems
+                        }
                         getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Демо", "https://example.org/$index"))
                         Log.i("TestFeed", "copied=$index")

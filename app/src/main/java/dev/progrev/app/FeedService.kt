@@ -28,7 +28,7 @@ class FeedService : AccessibilityService() {
     private var due = 0L
     private var missingSince = 0L
     private var waiting = false
-    private enum class Step { WATCH, LIKE_SENT, MENU, RETURN, SWIPING, VERIFY }
+    private enum class Step { WATCH, SHARE, MENU, RETURN, SWIPING, VERIFY }
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
     private var from = Screen.UNKNOWN
@@ -140,7 +140,7 @@ class FeedService : AccessibilityService() {
         s.advance(now)
         if (s.remaining == 0L) return stop("Время истекло")
         panel.refresh(s)
-        if (!menuOpen && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
+        if (!menuOpen && step != Step.SHARE && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
             if (missingSince == 0L) missingSince = now
             if (feed.obstructed || now - missingSince >= 2000L)
                 return stop("Лента не распознана • ${feed.missing}")
@@ -175,21 +175,19 @@ class FeedService : AccessibilityService() {
                 return schedule(350)
             }
             Step.RETURN -> {
-                if (feed.windowId != windowId || feed.canCopy || feed.screen == Screen.UNKNOWN) {
+                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen == Screen.LIVE) {
                     if (now >= deadline) return stop("Лента не вернулась после копирования")
                     return schedule(350)
                 }
-                if (feed.identity != current || feed.screen != Screen.FEED)
-                    return stop("Ролик изменился после копирования")
-                return swipe(feed, s)
+                current = feed.identity
+                return swipe(feed, s, Screen.FEED)
             }
-            Step.LIKE_SENT -> {
-                if (feed.identity != current || feed.screen != Screen.FEED) return stop("Ролик изменился")
-                if (!feed.alreadyLiked) {
-                    if (now >= deadline) return stop("Лайк не подтверждён интерфейсом")
+            Step.SHARE -> {
+                if (feed.obstructed || feed.screen == Screen.LIVE) return stop("Неизвестное окно")
+                if (!feed.canShare) {
+                    if (now >= deadline) return stop("Кнопка «Поделиться» недоступна")
                     return schedule(300)
                 }
-                store.log("Лайк установлен")
                 return share(feed)
             }
             Step.WATCH -> Unit
@@ -210,7 +208,7 @@ class FeedService : AccessibilityService() {
         }
         if (!feed.click(Action.LIKE)) return stop("Кнопка лайка недоступна")
         store.log("Нажато «Лайк»")
-        step = Step.LIKE_SENT
+        step = Step.SHARE
         deadline = elapsedRealtime() + 6000
         schedule(350)
     }
@@ -223,7 +221,7 @@ class FeedService : AccessibilityService() {
         schedule(350)
     }
 
-    private fun swipe(feed: Feed, s: Session) {
+    private fun swipe(feed: Feed, s: Session, source: Screen = feed.screen) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
         val path = Path().apply {
@@ -233,7 +231,7 @@ class FeedService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 300)).build()
         step = Step.SWIPING
-        from = feed.screen
+        from = source
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 if (session !== s) return
@@ -257,7 +255,7 @@ class FeedService : AccessibilityService() {
             if (s.paused) pausedAt = now
             else {
                 due += now - pausedAt
-                if (step == Step.LIKE_SENT || menuOpen) deadline += now - pausedAt
+                if (step == Step.SHARE || menuOpen) deadline += now - pausedAt
             }
             store.log(if (s.paused) "Пауза" else "Продолжение")
             panel.refresh(s)

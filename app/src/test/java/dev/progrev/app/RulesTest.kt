@@ -96,6 +96,10 @@ class RulesTest {
     @Test fun neverSendToRecipient() {
         assertNull(Rules.button("отправить"))
         assertNull(Rules.button("send"))
+        assertNull(Rules.button("whatsapp"))
+        assertNull(Rules.button("telegram"))
+        assertNull(Rules.button("поделиться в whatsapp"))
+        assertNull(Rules.button("share to telegram"))
         assertEquals(Action.SHARE, Rules.button("поделиться"))
         assertEquals(Action.COPY, Rules.button("copy link"))
     }
