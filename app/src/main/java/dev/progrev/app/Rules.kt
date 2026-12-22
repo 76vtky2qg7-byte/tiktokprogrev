@@ -11,7 +11,7 @@ object Rules {
     private val share = Regex("^(поделиться( видео)?|share( video)?)([,.:·].*| (кнопка|button)( .*)?)?$")
     private val nav = Regex("^(рекомендации|рекомендуем|для вас|for you|главная|home)([,.:·].*| (вкладка|выбрано|выбрана|tab|selected|кнопка|button)( .*)?)?$")
     private val comments = Regex("^(комментарии|прочитать или оставить комментарии|открыть комментарии|просмотреть комментарии|читать или добавлять комментарии|комментировать|read or add comments|comments|view comments)([ ,.:·].*)?$")
-    private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link)(,? (кнопка|button))?$")
+    private val copy = Regex("^(скопировать ссылку|копировать ссылку|copy link|ссылка|link)(,? (кнопка|button))?$")
 
     fun normalize(text: CharSequence): String {
         val label = whitespace.replace(quotes.replace(text.take(240), ""), " ").trim().lowercase()

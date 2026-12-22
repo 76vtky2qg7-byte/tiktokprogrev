@@ -80,7 +80,7 @@ class FeedActivity : Activity() {
             button(if (rich) "Поделиться видео" else "Поделиться") {
                 Log.i("TestFeed", "share=$index")
                 val dialog = AlertDialog.Builder(this@FeedActivity).setTitle("Поделиться")
-                    .setItems(arrayOf("WhatsApp", "Telegram", "Скопировать ссылку")) { _, selected ->
+                    .setItems(arrayOf("WhatsApp", "Telegram", if (variant == "silent") "Ссылка" else "Скопировать ссылку")) { _, selected ->
                         if (selected != 2) {
                             Log.e("TestFeed", "wrong-recipient=$selected")
                             return@setItems

@@ -70,6 +70,14 @@ class RulesTest {
     @Test fun captionIsNotLive() = assertFalse(Rules.liveBadge("смотрите live вечером", false))
     @Test fun copyOnlyExact() {
         assertEquals(Action.COPY, Rules.button("скопировать ссылку"))
+        assertEquals(Action.COPY, Rules.button(Rules.normalize("Ссылка")))
+        assertEquals(Action.COPY, Rules.button(Rules.normalize("Ссылка, кнопка")))
+        assertEquals(Action.COPY, Rules.button(Rules.normalize("Link")))
+        assertNull(Rules.button("ссылка на профиль"))
+        assertNull(Rules.button("отправить ссылку"))
+        assertNull(Rules.button("facebook"))
+        assertNull(Rules.button("sms"))
+        assertNull(Rules.button("email"))
         assertNull(Rules.button("скопировать ссылку на профиль"))
         assertNull(Rules.button("убрать лайк"))
     }
