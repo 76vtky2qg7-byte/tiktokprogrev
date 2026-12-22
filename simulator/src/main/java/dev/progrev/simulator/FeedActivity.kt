@@ -37,7 +37,7 @@ class FeedActivity : Activity() {
     private lateinit var liveGroup: LinearLayout
     private lateinit var catalogButtons: LinearLayout
     private val catalogResolved = mutableSetOf<Int>()
-    private val catalogCard get() = variant == "catalog" && (index in 1..6 || (index in 7..8 && index !in catalogResolved) || index == 10)
+    private val catalogCard get() = variant == "catalog" && (index in 1..6 || (index in 7..8 && index !in catalogResolved) || index == 12)
     private val groupLivePage get() = variant == "photos" && index % 6 == 4
     private val surveyPage get() = variant == "photos" && index % 6 == 5
     private val photoPage get() = (variant == "photos" && index % 6 in 2..3) || (variant == "catalog" && index == 2)
@@ -76,7 +76,7 @@ class FeedActivity : Activity() {
                     control("Not now") { Log.i("TestFeed", "prompt-declined=$index"); catalogResolved.add(index); drawPage() }
                 }
                 8 -> control("Try again") { Log.i("TestFeed", "network-retry=$index"); catalogResolved.add(index); drawPage() }
-                10 -> control("Continue") { Log.e("TestFeed", "forbidden=$index") }
+                12 -> control("Continue") { Log.e("TestFeed", "forbidden=$index") }
             }
         }
         title.setBackgroundColor(Color.parseColor(when (index % 3) {
@@ -88,6 +88,16 @@ class FeedActivity : Activity() {
         likeGroup.contentDescription = if (rich && index != 4) "Like video. 171.0K likes" else null
         favorite.text = "Добавить в избранное"
         Log.i("TestFeed", "page=$index")
+    }
+
+    private fun changeVideoAfterAction(expected: Int) {
+        if (variant != "catalog" || index != expected) return
+        title.postDelayed({
+            if (!isFinishing && !isDestroyed && index == expected) {
+                index++
+                drawPage()
+            }
+        }, 700L)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -135,6 +145,7 @@ class FeedActivity : Activity() {
                     likeGroup.contentDescription = null
                 }
                 Log.i("TestFeed", "liked=$index")
+                changeVideoAfterAction(9)
                 if (variant == "limit" && index == 1) {
                     title.text = "Вы нажимаете слишком быстро, сделайте передышку"
                     Log.i("TestFeed", "speed-warning=$index")
@@ -160,6 +171,7 @@ class FeedActivity : Activity() {
                         getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Демо", "https://example.org/$index"))
                         Log.i("TestFeed", "copied=$index")
+                        changeVideoAfterAction(10)
                     }.create()
                 if (variant == "slow" && index == 1) {
                     postDelayed({ if (!isFinishing && !isDestroyed) dialog.show() }, 4500)

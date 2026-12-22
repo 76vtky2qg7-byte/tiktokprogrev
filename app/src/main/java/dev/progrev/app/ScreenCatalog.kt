@@ -4,10 +4,13 @@ package dev.progrev.app
 object ScreenCatalog {
     private fun terms(vararg values: String) = values.toSet()
     private fun has(labels: List<String>, terms: Set<String>) = labels.any { matches(it, terms) }
-    private fun matches(label: String, terms: Set<String>) = terms.any { term ->
-        label == term || label.startsWith("$term,") || label.startsWith("$term.") ||
-            label.startsWith("$term:") || label.startsWith("$term ·") ||
-            label.startsWith("$term!") || label.startsWith("$term?")
+    private fun matches(label: String, terms: Set<String>): Boolean {
+        if (label in terms) return true
+        for (i in label.indices) {
+            if ((label[i] in ",.:!?" || label.startsWith(" ·", i)) && label.substring(0, i) in terms)
+                return true
+        }
+        return false
     }
 
     private val navigation = terms("för dig", "sinulle", "für dich", "para ti", "pour toi", "para você",
@@ -126,8 +129,8 @@ object ScreenCatalog {
         matches(label, shares) -> Action.SHARE
         matches(label, copies) -> Action.COPY
         matches(label, favorites) -> Action.SAVE
-        matches(label, decline) -> Action.DISMISS
-        matches(label, retry) -> Action.RETRY
+        label in decline -> Action.DISMISS
+        label in retry -> Action.RETRY
         else -> null
     }
 
@@ -151,7 +154,7 @@ object ScreenCatalog {
     }
     fun transient(labels: List<String>) = has(labels, network) || has(labels, loading)
     fun networkError(labels: List<String>) = has(labels, network)
-    fun optionalPrompt(labels: List<String>) = has(labels, optional) && has(labels, decline)
+    fun optionalPrompt(labels: List<String>) = has(labels, optional) && labels.any { it in decline }
 
     private val photoRatio = Regex("^(\\d{1,2})\\s*/\\s*(\\d{1,2})$")
     fun photoCounter(label: String, mediaCorner: Boolean): Boolean {

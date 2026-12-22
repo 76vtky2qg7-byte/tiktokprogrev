@@ -347,4 +347,25 @@ class RulesTest {
         assertEquals(Screen.PHOTO, Rules.classify(listOf("für dich", "foto-modus"), false, false))
         assertEquals(Screen.LIVE, Rules.classify(listOf("för dig", "live nu"), false, false))
     }
+
+    @Test fun localizedControlsAndStatusSuffixes() {
+        for (like in listOf("J'aime", "J’aime")) {
+            assertEquals(Action.LIKE, Rules.button(Rules.normalize(like)))
+        }
+        assertTrue(Rules.liked("video liked, button"))
+        assertTrue(Rules.liked("вам понравилось это видео. число лайков: 4"))
+        assertFalse(Rules.liked("video liked by friends"))
+        assertEquals(Screen.LIMIT, classify(Rules.normalize("You're going too fast")))
+        assertEquals(Screen.HOLD, classify("подтвердите, что вы не робот!"))
+        assertEquals(Screen.SKIP, classify("sponsored · brand"))
+        assertEquals(Screen.FEED, classify("sponsored by friends"))
+    }
+
+    @Test fun promptActionsRequireUnambiguousLabels() {
+        assertNull(Rules.button("skip: allow contacts"))
+        assertNull(Rules.button("повторить: отправить сообщение"))
+        assertFalse(ScreenCatalog.optionalPrompt(listOf("sync contacts", "skip: allow contacts")))
+        assertEquals(Action.DISMISS, Rules.button("нет, спасибо"))
+        assertEquals(Action.RETRY, Rules.button("try again"))
+    }
 }
