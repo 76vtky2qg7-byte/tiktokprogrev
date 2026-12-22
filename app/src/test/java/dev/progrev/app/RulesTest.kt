@@ -2,6 +2,7 @@ package dev.progrev.app
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.random.Random
 
 class RulesTest {
     private val feed = listOf("рекомендации", "лайк", "поделиться")
@@ -222,7 +223,7 @@ class RulesTest {
         val pace = ActionPacer()
         assertEquals(0L, pace.waitTime(1000L))
         pace.acted(1000L)
-        assertEquals(4000L, pace.waitTime(1000L))
+        assertTrue(pace.waitTime(1000L) in 1000L..2500L)
         assertEquals(0L, pace.waitTime(5000L))
         assertTrue(pace.warned(5100L))
         assertEquals(30000L, pace.restTime(5100L))
@@ -233,11 +234,44 @@ class RulesTest {
         assertEquals(30000L, pace.waitTime(35100L))
     }
 
-    @Test fun favoriteSelectionIsOptIn() {
-        assertFalse((0..4).any { Rules.chooseFavorite(false, it) })
-        assertEquals(1, (0..4).count { Rules.chooseFavorite(true, it) })
+    @Test fun delayIsSampledOncePerCommand() {
+        val pace = ActionPacer(Random(517))
+        val delays = (1..200).map {
+            val now = it * 3000L
+            pace.acted(now)
+            val delay = pace.waitTime(now)
+            assertTrue(delay in 1000L..2500L)
+            assertEquals(delay - 600L, pace.waitTime(now + 600L))
+            assertEquals(0L, pace.waitTime(now + delay))
+            delay
+        }
+        assertTrue(delays.toSet().size > 1)
+    }
+
+    @Test fun threePlansAndCopyOnlySwitch() {
+        val random = Random(42)
+        val plans = List(100) { Rules.afterLike(true, random) }
+        assertEquals(setOf(false to true, true to false, true to true),
+            plans.map { it.save to it.copy }.toSet())
+        repeat(10) { assertEquals(AfterLike.COPY, Rules.afterLike(false, random)) }
         assertTrue(Rules.saved("remove from favorites"))
         assertTrue(Rules.saved("удалить из избранного"))
+    }
+
+    @Test fun shareSheetCanBeActiveOrFocusedInTheSameApp() {
+        assertEquals(WindowChoice.FOCUSED, Rules.shareWindow(4, 4, 7, "app", "app", true))
+        assertEquals(WindowChoice.ACTIVE, Rules.shareWindow(4, 7, 4, "app", "app", true))
+    }
+
+    @Test fun closingOrAmbiguousSheetWaitsWithoutClicking() {
+        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 4, 7, "app", "app", false))
+        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 7, 8, "app", "app", true))
+        assertEquals(WindowChoice.WAIT, Rules.shareWindow(4, 4, 7, null, "app", true))
+    }
+
+    @Test fun foreignFocusAlwaysStops() {
+        for (opening in listOf(true, false))
+            assertEquals(WindowChoice.STOP, Rules.shareWindow(4, 4, 7, "other", "app", opening))
     }
 
     @Test fun favoriteOnlyNotDownloadOrRemove() {

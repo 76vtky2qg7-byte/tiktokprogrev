@@ -90,6 +90,9 @@ jobs:
             echo 'Start button not found; inspect survey-diag artifact'
             exit 1
           fi
+          toggle=$(python3 -c 'import re,sys,xml.etree.ElementTree as E; n=next(n for n in E.parse(sys.argv[1]).iter("node") if n.get("class")=="android.widget.Switch"); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); print(n.get("checked"),(a+c)//2,(b+d)//2)' "$RUNNER_TEMP/survey-diag/window.xml")
+          read -r checked tx ty <<< "$toggle"
+          if [ "$checked" = true ]; then adb shell input tap "$tx" "$ty"; fi
           adb shell input tap "$x" "$y"
           for i in $(seq 1 65); do
             adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/photo-smoke.log"
@@ -145,8 +148,8 @@ jobs:
                       ("liked",3),("share",3),("copied",3)]
           assert [(a,i) for t,a,i in entries[:len(expected)]] == expected, entries
           assert entries[2][0]-entries[1][0] >= 29.9, entries
-          assert entries[5][0]-entries[4][0] >= 3.9, entries
-          assert entries[6][0]-entries[5][0] >= 3.9, entries
+          assert entries[5][0]-entries[4][0] >= 0.95, entries
+          assert entries[6][0]-entries[5][0] >= 0.95, entries
           print("PACE SMOKE PASS: 30-second rest; no repeated action on limited video; paced actions; favorites disabled.")
           PY
           adb shell am force-stop dev.progrev.app

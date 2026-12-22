@@ -123,11 +123,11 @@ class MainActivity : Activity() {
             }
             slider("Длительность (до 12 ч)", "minutes", store.minutes, ScreenCatalog.maxMinutes, "мин") {}
             put(Switch(context).apply {
-                text = "Случайное сохранение в избранное"
+                text = "Случайные действия после лайка"
                 setTextColor(ink)
                 textSize = 16f
                 minHeight = dp(48)
-                isChecked = store.randomFavorites
+                isChecked = store.randomActions
                 setOnCheckedChangeListener { _, checked ->
                     store.prefs.edit().putBoolean("randomFavorites", checked).apply()
                 }

@@ -1,7 +1,13 @@
 package dev.progrev.app
 
+import kotlin.random.Random
+
 enum class Screen { FEED, PHOTO, LIVE, SURVEY, SKIP, PROMPT, WAIT, HOLD, LIMIT, ERROR, UNKNOWN }
 enum class Action { LIKE, SHARE, COPY, SAVE, DISMISS, RETRY }
+enum class AfterLike(val save: Boolean, val copy: Boolean) {
+    COPY(false, true), SAVE(true, false), BOTH(true, true)
+}
+enum class WindowChoice { ACTIVE, FOCUSED, WAIT, STOP }
 
 object Rules {
     private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -24,7 +30,18 @@ object Rules {
             (it.startsWith("вы слишком часто") && (it.contains("лайк") || it.contains("нажимаете"))) ||
             it.contains("слишком много попыток") || it.contains("youre going too fast") || it.contains("you're going too fast")
     }
-    fun chooseFavorite(enabled: Boolean, draw: Int) = enabled && draw == 0
+    fun afterLike(randomActions: Boolean, random: Random = Random.Default) =
+        if (randomActions) AfterLike.entries.random(random) else AfterLike.COPY
+
+    fun shareWindow(feedId: Int, activeId: Int, focusedId: Int, focusedPackage: String?,
+                    target: String, opening: Boolean): WindowChoice = when {
+        focusedPackage == null -> WindowChoice.WAIT
+        focusedPackage != target -> WindowChoice.STOP
+        !opening -> WindowChoice.WAIT
+        activeId == feedId && focusedId != feedId -> WindowChoice.FOCUSED
+        focusedId == feedId && activeId != feedId -> WindowChoice.ACTIVE
+        else -> WindowChoice.WAIT
+    }
 
     fun normalize(text: CharSequence): String {
         val label = whitespace.replace(quotes.replace(text.take(240), ""), " ").trim().lowercase()
@@ -134,7 +151,7 @@ object Rules {
     }
 }
 
-class ActionPacer {
+class ActionPacer(private val random: Random = Random.Default) {
     private var nextAction = 0L
     private var restUntil = 0L
 
@@ -142,7 +159,7 @@ class ActionPacer {
     fun restTime(now: Long) = (restUntil - now).coerceAtLeast(0L)
 
     fun acted(now: Long) {
-        nextAction = now + 4000L
+        nextAction = maxOf(restUntil, now + random.nextLong(1000L, 2501L))
     }
 
     fun warned(now: Long): Boolean {

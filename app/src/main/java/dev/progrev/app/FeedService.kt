@@ -33,7 +33,8 @@ class FeedService : AccessibilityService() {
     private var due = 0L
     private var missingSince = 0L
     private var waiting = false
-    private enum class Step { WATCH, SAVE, SHARE, MENU, RETURN, SWIPING, VERIFY }
+    private enum class Step { WATCH, SAVE, NEXT, SHARE, MENU, RETURN, SWIPING, VERIFY }
+    private var plan = AfterLike.COPY
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
     private var from = Screen.UNKNOWN
@@ -120,17 +121,51 @@ class FeedService : AccessibilityService() {
         else if (!menuOpen && event.windowId != windowId) guarded { read() }
     }
 
+    private fun waitForMenu(): Feed? {
+        if (session?.paused != true && elapsedRealtime() >= deadline)
+            stop("Не удалось дождаться переключения окна «Поделиться»")
+        return null
+    }
+
     private fun read(): Feed? {
         if (!getSystemService(PowerManager::class.java).isInteractive) {
             stop("Экран выключен")
             return null
         }
-        val root = rootInActiveWindow
-        if (root == null || root.packageName?.toString() != target) {
+        val active = rootInActiveWindow
+        if (active == null && menuOpen) return waitForMenu()
+        if (active == null || active.packageName?.toString() != target) {
             if (waiting || openedAt != 0L || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
             return null
         }
         if (openedAt == 0L) openedAt = android.os.SystemClock.uptimeMillis()
+        val visible = windows
+        if (visible.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                (!menuOpen || it.isActive || it.isFocused) }) {
+            if (menuOpen) return waitForMenu()
+            stop("Открыта клавиатура")
+            return null
+        }
+        val other = visible.firstOrNull { it.isFocused && it.id != active.windowId &&
+            it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+        val root = if (other == null) active else {
+            if (!menuOpen) {
+                stop("Постороннее окно")
+                return null
+            }
+            if (other.type != AccessibilityWindowInfo.TYPE_APPLICATION) return waitForMenu()
+            val focused = other.root
+            when (Rules.shareWindow(windowId, active.windowId, other.id,
+                    focused?.packageName?.toString(), target, step == Step.MENU)) {
+                WindowChoice.ACTIVE -> active
+                WindowChoice.FOCUSED -> focused ?: return waitForMenu()
+                WindowChoice.WAIT -> return waitForMenu()
+                WindowChoice.STOP -> {
+                    stop("Постороннее приложение")
+                    return null
+                }
+            }
+        }
         val feed = Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen)
         if (feed.screen == Screen.LIMIT) {
             ratePause()
@@ -143,11 +178,6 @@ class FeedService : AccessibilityService() {
         if (windowId != -1 && !menuOpen && root.windowId != windowId &&
             feed.screen !in setOf(Screen.PROMPT, Screen.WAIT)) {
             stop("Неизвестное окно")
-            return null
-        }
-        if (windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                    (it.isFocused && it.id != root.windowId && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) }) {
-            stop("Постороннее окно")
             return null
         }
         return feed.also {
@@ -267,15 +297,16 @@ class FeedService : AccessibilityService() {
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
 
         val wait = pace.waitTime(now)
-        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
+        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L &&
+            !(step == Step.WATCH && feed.screen == Screen.FEED && interruptedVideo == null))
             return schedule(minOf(500L, wait))
-        if (step in setOf(Step.SAVE, Step.SHARE, Step.RETURN) && feed.screen == Screen.FEED &&
+        if (step in setOf(Step.SAVE, Step.NEXT, Step.SHARE, Step.RETURN) && feed.screen == Screen.FEED &&
             feed.windowId == windowId && !feed.canCopy && feed.identity != current) {
             step = Step.WATCH
             current = ""
             store.log("Ролик сменился • начинаю новый просмотр")
         }
-        if (step in setOf(Step.WATCH, Step.SAVE, Step.SHARE, Step.RETURN) &&
+        if (step in setOf(Step.WATCH, Step.SAVE, Step.NEXT, Step.SHARE, Step.RETURN) &&
             Rules.skipOnly(feed.screen) && feed.windowId == windowId && (!menuOpen || !feed.canCopy)) {
             if (feed.screen == Screen.SKIP) store.log("Пропускаю • ${feed.cardReason ?: "Карточка"}")
             interruptedVideo = null
@@ -309,7 +340,6 @@ class FeedService : AccessibilityService() {
                 step = Step.WATCH
                 if (s.paused) return schedule(800)
                 if (Rules.skipOnly(feed.screen)) return schedule(350)
-                if (wait > 0L) return schedule(minOf(500L, wait))
             }
             Step.MENU -> {
                 if (feed.canCopy) {
@@ -336,13 +366,19 @@ class FeedService : AccessibilityService() {
                     current = ""
                     return schedule(350)
                 }
-                if (feed.canSave && feed.click(Action.SAVE)) {
+                val saved = feed.canSave && feed.click(Action.SAVE)
+                if (saved) {
                     pace.acted(elapsedRealtime())
                     store.log("Нажато «Добавить в избранное»")
-                }
-                step = Step.SHARE
+                } else store.log("Сохранение недоступно или ролик уже в избранном • копирую ссылку")
+                step = if (plan.copy || !saved) Step.SHARE else Step.NEXT
                 deadline = elapsedRealtime() + 8000L
                 return schedule(350)
+            }
+            Step.NEXT -> {
+                if (feed.screen != Screen.FEED || feed.identity != current || feed.canCopy)
+                    return stop("Лента не распознана после сохранения")
+                return swipe(feed, s)
             }
             Step.SHARE -> {
                 if (feed.obstructed) return stop("Неизвестное окно")
@@ -371,7 +407,8 @@ class FeedService : AccessibilityService() {
             current = feed.identity
             due = now + Random.nextInt(store.low, store.high + 1) * 1000L
         }
-        if (now < due) return schedule(minOf(1000L, due - now, s.remaining))
+        val remaining = maxOf(due - now, wait)
+        if (remaining > 0) return schedule(minOf(1000L, remaining, s.remaining))
         if (feed.alreadyLiked) {
             store.log("Лайк уже стоит")
             return afterLike()
@@ -383,7 +420,8 @@ class FeedService : AccessibilityService() {
     }
 
     private fun afterLike() {
-        step = if (Rules.chooseFavorite(store.randomFavorites, Random.nextInt(5))) Step.SAVE else Step.SHARE
+        plan = Rules.afterLike(store.randomActions)
+        step = if (plan.save) Step.SAVE else Step.SHARE
         deadline = elapsedRealtime() + 8000L
         schedule(350)
     }
