@@ -166,9 +166,9 @@ jobs:
           done
           test "$ready" = 1
           adb shell input tap "$x" "$y"
-          for i in $(seq 1 70); do
+          for i in $(seq 1 100); do
             adb logcat -d -s TestFeed:I > "$RUNNER_TEMP/catalog-smoke.log"
-            if grep -q 'page=10$' "$RUNNER_TEMP/catalog-smoke.log"; then break; fi
+            if grep -q 'page=12$' "$RUNNER_TEMP/catalog-smoke.log"; then break; fi
             sleep 2
           done
           sleep 5
@@ -178,14 +178,15 @@ jobs:
           import re, sys
           log = open(sys.argv[1], encoding="utf-8").read()
           steps = [(a,int(i)) for a,i in re.findall(r"\b(liked|share|copied|swipe|favorite|prompt-declined|network-retry|forbidden)=(\d+)", log)]
-          expected = [("swipe",i) for i in range(1,7)] + [("prompt-declined",7)]
-          assert steps[:len(expected)] == expected, steps
-          assert steps.count(("network-retry",8)) == 1, steps
-          assert ("liked",9) in steps and ("copied",9) in steps and ("swipe",9) in steps, steps
-          assert not any(a=="forbidden" or i==10 for a,i in steps), steps
-          assert not any(a in ("liked","favorite","share","copied") for a,i in steps if i<=6), steps
-          assert "page=10" in log, log
-          print("CATALOG SMOKE PASS: unsafe cards skipped, optional prompt declined, network retry once, normal feed recovered, account block untouched.")
+          expected = [("swipe",i) for i in range(1,7)] + [
+              ("prompt-declined",7), ("liked",7), ("share",7), ("copied",7), ("swipe",7),
+              ("network-retry",8), ("liked",8), ("share",8), ("copied",8), ("swipe",8),
+              ("liked",9),
+              ("liked",10), ("share",10), ("copied",10),
+              ("liked",11), ("share",11), ("copied",11), ("swipe",11)]
+          assert steps == expected, (expected, steps)
+          assert "page=12" in log, log
+          print("CATALOG SMOKE PASS: skips, prompt, retry, video changes after like and copy, account block untouched.")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

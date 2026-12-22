@@ -5,7 +5,7 @@ enum class Action { LIKE, SHARE, COPY, SAVE, DISMISS, RETRY }
 
 object Rules {
     private val whitespace = Regex("[\\s\\p{Z}]+")
-    private val quotes = Regex("[«»„“”\"‘’]")
+    private val quotes = Regex("[«»„“”\"‘’']")
     private val like = Regex("^(лайк|нравится|мне нравится|поставить лайк|оценить видео|поставить (отметку )?нравится|отметить как понравившееся|like|like video|like this video)([ ,.:·].*)?$")
     private val unlike = Regex("^(убрать (лайк|отметку нравится)|снять лайк|убрать отметку мне нравится|снять отметку нравится|отменить (лайк|отметку нравится)|вы поставили лайк|unlike|liked)([ ,.:·].*)?$")
     private val share = Regex("^(поделиться( видео)?|share( video)?)([,.:·].*| (кнопка|button)( .*)?)?$")
@@ -22,7 +22,7 @@ object Rules {
             it.contains("tapping too fast") || it.contains("liking too fast") || it.contains("following too fast") ||
             it.contains("commenting too fast") || it.contains("too many attempts") ||
             (it.startsWith("вы слишком часто") && (it.contains("лайк") || it.contains("нажимаете"))) ||
-            it.contains("слишком много попыток") || it.contains("you're going too fast")
+            it.contains("слишком много попыток") || it.contains("youre going too fast") || it.contains("you're going too fast")
     }
     fun chooseFavorite(enabled: Boolean, draw: Int) = enabled && draw == 0
 
@@ -52,7 +52,7 @@ object Rules {
             it == "войдите в tiktok" || it == "sign up for tiktok" || it == "регистрация в tiktok"
     }
 
-    fun liked(label: String) = label == "video liked" || label == "вам понравилось это видео" ||
+    fun liked(label: String) = previewLabel(label, "video liked") || previewLabel(label, "вам понравилось это видео") ||
         unlike.matches(label) || ScreenCatalog.isLiked(label)
     fun isNavigation(label: String) = nav.matches(label) || ScreenCatalog.isNav(label)
     fun isComments(label: String) = comments.matches(label)
@@ -71,7 +71,7 @@ object Rules {
         val yes = labels.any { it == "да" || it == "yes" }
         val no = labels.any { it == "нет" || it == "no" }
         val partial = labels.any { it == "в некоторой степени" || it == "somewhat" || it == "to some extent" }
-        val unsure = labels.any { it == "не знаю" || it == "not sure" || it == "i don't know" }
+        val unsure = labels.any { it == "не знаю" || it == "not sure" || it == "i dont know" || it == "i don't know" }
         val question = labels.any { it.contains("это видео слишком похоже на рекламу") ||
             it.contains("does this video feel too much like an ad") ||
             it.contains("does this video look too much like an ad") ||

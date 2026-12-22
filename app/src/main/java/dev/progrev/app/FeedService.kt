@@ -22,7 +22,7 @@ class FeedService : AccessibilityService() {
     private val panel by lazy { Panel(this) }
     private var session: Session? = null
     private var pace = ActionPacer()
-    private var skipRestricted = false
+    private var interruptedVideo: String? = null
     private var interruption: Screen? = null
     private var interruptionStarted = 0L
     private var interruptionClicked = false
@@ -55,7 +55,8 @@ class FeedService : AccessibilityService() {
         stop("Новый запуск")
         target = pkg
         pace = ActionPacer()
-        skipRestricted = false
+        interruptedVideo = null
+        openedAt = 0L
         interruption = null
         interruptionStarted = 0L
         interruptionClicked = false
@@ -103,13 +104,15 @@ class FeedService : AccessibilityService() {
             stop("Системное окно разрешения • требуется ручное действие")
             return
         }
-        if (windowId == -1 || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (event.packageName == packageName || event.eventTime < openedAt) return
+        if (openedAt == 0L || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventTime < openedAt) return
+        if (event.packageName == packageName && event.className != MainActivity::class.java.name) return
         if (event.packageName?.toString() != target) {
             if (event.packageName == "com.android.systemui" && elapsedRealtime() < clipboardUntil)
                 guarded { read() }
             else stop("Выход из TikTok")
         }
+        else if (windowId == -1) return
         else if (!menuOpen && event.className?.contains("Dialog") == true) guarded {
             val next = read()
             if (next != null && next.screen !in setOf(Screen.WAIT, Screen.PROMPT)) stop("Неизвестное окно")
@@ -124,9 +127,10 @@ class FeedService : AccessibilityService() {
         }
         val root = rootInActiveWindow
         if (root == null || root.packageName?.toString() != target) {
-            if (waiting || windowId != -1 || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
+            if (waiting || openedAt != 0L || elapsedRealtime() >= deadline) stop("Лента TikTok недоступна")
             return null
         }
+        if (openedAt == 0L) openedAt = android.os.SystemClock.uptimeMillis()
         val feed = Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen)
         if (feed.screen == Screen.LIMIT) {
             ratePause()
@@ -160,8 +164,8 @@ class FeedService : AccessibilityService() {
             step = Step.WATCH
             waiting = false
             missingSince = 0L
+            interruptedVideo = current.takeIf { it.isNotBlank() }
             current = ""
-            skipRestricted = true
             deadline = now + 55000L
             clipboardUntil = 0L
             skipRetries = 0
@@ -179,7 +183,7 @@ class FeedService : AccessibilityService() {
             interruption = kind
             interruptionStarted = now
             interruptionClicked = false
-            if (step != Step.WATCH) skipRestricted = true
+            if (step != Step.WATCH) interruptedVideo = current
             step = Step.WATCH
             current = ""
             windowId = -1
@@ -245,7 +249,6 @@ class FeedService : AccessibilityService() {
                 return schedule(500)
             }
             windowId = feed.windowId
-            openedAt = android.os.SystemClock.uptimeMillis()
             showPanel()
             store.log("Лента открыта")
         }
@@ -264,6 +267,14 @@ class FeedService : AccessibilityService() {
         if (s.paused && step != Step.SWIPING && step != Step.VERIFY) return schedule(800)
 
         val wait = pace.waitTime(now)
+        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
+            return schedule(minOf(500L, wait))
+        if (step in setOf(Step.SAVE, Step.SHARE, Step.RETURN) && feed.screen == Screen.FEED &&
+            feed.windowId == windowId && !feed.canCopy && feed.identity != current) {
+            step = Step.WATCH
+            current = ""
+            store.log("Ролик сменился • начинаю новый просмотр")
+        }
         if (step in setOf(Step.WATCH, Step.SAVE, Step.SHARE, Step.RETURN) &&
             Rules.skipOnly(feed.screen) && feed.windowId == windowId && (!menuOpen || !feed.canCopy)) {
             if (feed.screen == Screen.SKIP) store.log("Пропускаю • ${feed.cardReason ?: "Карточка"}")
@@ -271,9 +282,6 @@ class FeedService : AccessibilityService() {
             skipRetries = 0
             return swipe(feed, s)
         }
-        if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
-            return schedule(minOf(500L, wait))
-
         when (step) {
             Step.SWIPING -> return stop("Нет ответа на жест")
             Step.VERIFY -> {
@@ -314,11 +322,7 @@ class FeedService : AccessibilityService() {
                 return schedule(350)
             }
             Step.RETURN -> {
-                if (feed.screen == Screen.SURVEY && feed.windowId == windowId) {
-                    current = feed.identity
-                    return swipe(feed, s)
-                }
-                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) {
+                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.identity != current) {
                     if (now >= deadline) return stop("Лента не вернулась после копирования")
                     return schedule(350)
                 }
@@ -340,12 +344,8 @@ class FeedService : AccessibilityService() {
                 return schedule(350)
             }
             Step.SHARE -> {
-                if (feed.screen == Screen.SURVEY) {
-                    current = feed.identity
-                    return swipe(feed, s)
-                }
-                if (feed.obstructed || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) return stop("Неизвестное окно")
-                if (!feed.canShare) {
+                if (feed.obstructed) return stop("Неизвестное окно")
+                if (!feed.canShare || feed.identity != current) {
                     if (now >= deadline) return stop("Кнопка «Поделиться» недоступна")
                     return schedule(300)
                 }
@@ -354,10 +354,13 @@ class FeedService : AccessibilityService() {
             Step.WATCH -> Unit
         }
 
-        if (skipRestricted && feed.screen == Screen.FEED) {
-            skipRestricted = false
-            current = feed.identity
-            return swipe(feed, s)
+        if (interruptedVideo != null) {
+            val sameVideo = feed.identity == interruptedVideo
+            interruptedVideo = null
+            if (sameVideo) {
+                current = feed.identity
+                return swipe(feed, s)
+            }
         }
         if (Rules.skipOnly(feed.screen)) {
             current = feed.identity
@@ -431,8 +434,10 @@ class FeedService : AccessibilityService() {
             s.paused = !s.paused
             if (s.paused) pausedAt = now
             else {
-                due += now - pausedAt
-                if (step == Step.SAVE || step == Step.SHARE || menuOpen) deadline += now - pausedAt
+                val pauseDuration = now - pausedAt
+                due += pauseDuration
+                if (interruption != null) interruptionStarted += now - maxOf(pausedAt, interruptionStarted)
+                if (step == Step.SAVE || step == Step.SHARE || menuOpen) deadline += pauseDuration
             }
             store.log(if (s.paused) "Пауза" else "Продолжение")
             panel.refresh(s)
