@@ -133,6 +133,44 @@ object Rules {
     }
 }
 
+// Positions are fractions of the active feed window. A cell may expose its
+// plus and caption separately, as one button, or only as a caption.
+class LiveGrid {
+    private data class Point(val x: Float, val y: Float)
+    private val requests = mutableSetOf<Point>()
+    private val pluses = mutableSetOf<Point>()
+    private var preview = false
+    private var status = false
+
+    fun add(label: String, x: Float, y: Float) {
+        if (x !in 0f..1f || y !in 0.12f..0.94f) return
+        if (label.contains("нажмите для просмотра") || label.contains("tap to watch")) preview = true
+        if (label.contains("сейчас в эфире") || label.contains("live now")) status = true
+        if (y > .78f) return
+        if (label in plusLabels) pluses.add(Point(x, y))
+        val button = request.matchEntire(label) ?: return
+        val p = Point(x, y)
+        requests.add(p)
+        if (button.groupValues[1].isNotEmpty()) pluses.add(p)
+    }
+
+    fun matches(): Boolean {
+        if (!preview && !status) return false
+        val row = requests.any { a -> requests.any { b ->
+            kotlin.math.abs(a.y - b.y) <= .045f && kotlin.math.abs(a.x - b.x) >= .14f
+        } }
+        val paired = requests.any { cell -> pluses.any { plus ->
+            kotlin.math.abs(cell.x - plus.x) <= .075f && cell.y - plus.y in -0.01f..0.12f
+        } }
+        return (row && paired) || (preview && status && (row || paired))
+    }
+
+    companion object {
+        private val plusLabels = setOf("+", "＋", "➕", "плюс", "plus")
+        private val request = Regex("([+＋➕]|плюс|plus)?[ ,:·]*(?:запросить|request)(?:[ ,:·]+(?:кнопка|button))?")
+    }
+}
+
 data class VideoState(val liked: Boolean, val comments: String?, val shares: String?) {
     fun changedTo(next: VideoState): Boolean {
         // A delayed like on the old video is not a transition.

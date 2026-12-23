@@ -290,6 +290,8 @@ class FeedService : AccessibilityService() {
     private fun swipe(feed: Feed, s: Session, retry: Boolean = false) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
+        if (feed.screen == Screen.LIVE && feed.groupPreview)
+            store.log(if (retry) "Групповой LIVE • повтор свайпа" else "Групповой LIVE • свайп")
         val swipe = if (retry) gestureSent.copy(retry = true)
             else Swipe(feed.screen, feed.identity, video = feed.video)
         pageScrolled = false

@@ -278,6 +278,35 @@ class RulesTest {
         assertEquals(0, session.viewed)
     }
 
+    @Test fun groupGridWithSeparatePlusAndMergedAccessibilityLabels() {
+        val grid = LiveGrid()
+        for (x in listOf(.16f, .50f, .83f)) {
+            grid.add("+", x, .46f)
+            grid.add("запросить", x, .50f)
+        }
+        assertFalse(grid.matches())
+        grid.add("эфир, нажмите для просмотра", .50f, .72f)
+        grid.add("сейчас в эфире", .15f, .80f)
+        assertTrue(grid.matches())
+        val joined = LiveGrid()
+        joined.add("+ запросить, кнопка", .8f, .37f)
+        joined.add("нажмите для просмотра", .5f, .7f)
+        assertFalse(joined.matches())
+        joined.add("сейчас в эфире", .2f, .8f)
+        assertTrue(joined.matches())
+    }
+
+    @Test fun gridIgnoresDuplicateLabelsAndUnrelatedPlus() {
+        val grid = LiveGrid()
+        grid.add("сейчас в эфире", .14f, .8f)
+        grid.add("нажмите для просмотра", .5f, .7f)
+        grid.add("+", .9f, .4f)
+        repeat(3) { grid.add("запросить", .16f, .48f) }
+        assertFalse(grid.matches())
+        grid.add("запросить", .5f, .48f)
+        assertTrue(grid.matches())
+    }
+
     @Test fun groupLiveEditorMustBeInactive() {
         assertTrue(Rules.previewField(false, true, "другая подсказка"))
         assertTrue(Rules.previewField(false, false, "service+: задайте любой вопрос!"))

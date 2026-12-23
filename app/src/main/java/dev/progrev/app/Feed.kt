@@ -17,6 +17,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private var livePromptField = false
     val inputOrDialog get() = activeInput || passiveField
     private var live = false
+    private val grid = LiveGrid()
+    val groupPreview: Boolean
     private val photoLabels = mutableSetOf<String>()
     private var nodes = 0
     private var truncated = false
@@ -49,11 +51,12 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        val candidate = Rules.classify(labels, live, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
+        groupPreview = grid.matches()
+        val candidate = Rules.classify(labels, live || groupPreview, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
         val navigation = labels.any(Rules::isNavigation)
         val menu = Action.COPY in targets
         val livePreview = candidate == Screen.LIVE && !menu &&
-            (navigation || (knownFeedWindow && Rules.groupLive(labels)))
+            (navigation || (knownFeedWindow && (groupPreview || Rules.groupLive(labels))))
         blocked = activeInput || (passiveField && !livePreview && (livePromptField ||
             !Rules.allowPhotoWithField(candidate, knownFeedWindow, actions, navigation, menu)))
         screen = if (blocked && candidate != Screen.ERROR) Screen.UNKNOWN else candidate
@@ -97,7 +100,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
             if (node.className?.endsWith("Dialog") == true) inputBlock = "диалог"
             if (node.isEditable) {
                 val value = Rules.normalize(node.text ?: "")
-                if (!Rules.previewField(node.isFocused, node.isShowingHintText, value)) {
+                val hint = node.isShowingHintText || (value.isNotBlank() && value == Rules.normalize(node.hintText ?: ""))
+                if (!Rules.previewField(node.isFocused, hint, value)) {
                     if (!activeInput) inputBlock = if (node.isFocused) "поле в фокусе" else "поле с текстом"
                     return
                 }
@@ -109,6 +113,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
                 return
             }
             val inHeader = rect.centerY() < bounds.top + bounds.height() / 7
+            val x = (rect.centerX() - bounds.left).toFloat() / bounds.width()
+            val y = (rect.centerY() - bounds.top).toFloat() / bounds.height()
             val outsideContent = inHeader || rect.centerY() > bounds.bottom - bounds.height() / 20
             // A bare fraction is only useful in a small badge at the top right.
             val counterArea = !rect.isEmpty && bounds.contains(rect.centerX(), rect.centerY()) &&
@@ -118,6 +124,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 node.stateDescription?.let { state ->
                     val label = Rules.normalize(state)
+                    if (!rect.isEmpty) grid.add(label, x, y)
                     if (Rules.photoBadge(label, outsideContent, counterArea)) photoLabels.add(label)
                 }
             }
@@ -125,6 +132,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
                 val s = Rules.normalize(text)
                 if (s.isEmpty()) continue
                 labels.add(s)
+                if (!rect.isEmpty) grid.add(s, x, y)
                 if (Rules.liveBadge(s, inHeader)) live = true
                 if (Rules.photoBadge(s, outsideContent, counterArea)) photoLabels.add(s)
                 if (Rules.isComments(s)) comments = target
