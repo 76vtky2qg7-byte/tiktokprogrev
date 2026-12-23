@@ -80,12 +80,19 @@ object Rules {
         label == prefix || label.startsWith("$prefix,") || label.startsWith("$prefix.") ||
             label.startsWith("$prefix:") || label.startsWith("$prefix ·")
 
+    private val livePrompts = setOf("задайте любой вопрос", "задайте вопрос", "ask anything", "ask a question",
+        "добавить комментарий", "напишите комментарий", "add comment", "add a comment")
+
+    fun livePrompt(text: String) = text.removePrefix("service+").trim().trimEnd('!', '.', '…') in livePrompts
+
     fun groupLive(labels: List<String>): Boolean {
-        val preview = labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") }
+        val preview = labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") ||
+            marker(it, "нажмите для просмотра live") || marker(it, "tap to watch live") }
         val host = labels.any { marker(it, "ведущий") || marker(it, "host") }
         val request = labels.any { marker(it, "запросить") || marker(it, "request") }
         val status = labels.any { marker(it, "сейчас в эфире") || marker(it, "live now") }
-        return (preview && (host || request || status)) || (host && request)
+        return (preview && (host || request || status)) || (host && request) ||
+            (preview && labels.any(::livePrompt))
     }
 
     fun skipOnly(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE

@@ -13,6 +13,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val blocked: Boolean
     private var activeInput = false
     private var passiveField = false
+    private var livePromptField = false
     val inputOrDialog get() = activeInput || passiveField
     private var live = false
     private val photoLabels = mutableSetOf<String>()
@@ -48,8 +49,11 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
         val candidate = Rules.classify(labels, live, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
-        blocked = activeInput || (passiveField && !Rules.allowPhotoWithField(
-            candidate, knownFeedWindow, actions, labels.any(Rules::isNavigation), Action.COPY in targets))
+        val navigation = labels.any(Rules::isNavigation)
+        val menu = Action.COPY in targets
+        val livePreview = candidate == Screen.LIVE && navigation && !menu
+        blocked = activeInput || (passiveField && !livePreview && (livePromptField ||
+            !Rules.allowPhotoWithField(candidate, knownFeedWindow, actions, navigation, menu)))
         screen = if (blocked && candidate != Screen.ERROR) Screen.UNKNOWN else candidate
         // Only compare these controls across a swipe, never during the watch timer.
         video = if (screen == Screen.FEED && canShare && (alreadyLiked || Action.LIKE in targets)) {
@@ -63,6 +67,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         identity = when (screen) {
             Screen.FEED -> "FEED|$contentIdentity"
             Screen.PHOTO -> "PHOTO|$contentIdentity"
+            Screen.LIVE -> "LIVE|$contentIdentity"
             Screen.SURVEY -> "SURVEY|$contentIdentity"
             else -> contentIdentity
         }
@@ -86,9 +91,16 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
             if (node.isPassword || node.className?.endsWith("Dialog") == true) activeInput = true
             if (node.isPassword) return
             if (node.isEditable) {
-                if (node.isFocused || !node.text.isNullOrBlank() || rect.isEmpty ||
+                val prompt = Rules.livePrompt(Rules.normalize(node.text ?: ""))
+                if (node.isFocused || (!node.text.isNullOrBlank() && !prompt) || rect.isEmpty ||
                     rect.top < bounds.bottom - bounds.height() / 4) activeInput = true
-                else passiveField = true
+                else {
+                    passiveField = true
+                    if (prompt) {
+                        livePromptField = true
+                        labels.add("задайте вопрос")
+                    }
+                }
                 return
             }
             val inHeader = rect.centerY() < bounds.top + bounds.height() / 7

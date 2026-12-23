@@ -222,11 +222,11 @@ class FeedService : AccessibilityService() {
             if (wait > 0L) return schedule(wait)
         }
 
-        // A photo marker can appear after the video controls have loaded.
-        if (feed.screen == Screen.PHOTO) {
+        // A preview marker can appear after the video controls have loaded.
+        if (feed.screen == Screen.PHOTO || feed.screen == Screen.LIVE) {
             if (feed.windowId == windowId && !feed.canCopy) return swipe(feed, s)
             if (menuOpen && now < deadline) return schedule(350)
-            return stop("Фотопост перекрыт меню")
+            return stop("Публикация перекрыта меню")
         }
         when (step) {
             Step.MENU -> {
@@ -249,7 +249,7 @@ class FeedService : AccessibilityService() {
             }
             Step.SHARE -> {
                 if (feed.screen == Screen.SURVEY) return swipe(feed, s)
-                if (feed.obstructed || feed.screen == Screen.LIVE) return stop("Неизвестное окно")
+                if (feed.obstructed) return stop("Неизвестное окно")
                 if (!feed.canShare) {
                     if (now >= deadline) return stop("Кнопка «Поделиться» недоступна")
                     return schedule(300)

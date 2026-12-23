@@ -286,6 +286,19 @@ class RulesTest {
         assertTrue(Rules.skipOnly(Screen.LIVE))
         assertTrue(Rules.liveBadge("сейчас в эфире. нажмите для просмотра", false))
     }
+    @Test fun ordinaryAndGroupLivePreviews() {
+        val group = listOf("Рекомендации", "Ведущий", "Запросить", "Запросить",
+            "Нажмите для просмотра", "Сейчас в эфире", "Service+ Задайте любой вопрос!").map(Rules::normalize)
+        assertEquals(Screen.LIVE, Rules.classify(group, false, false))
+        assertTrue(Rules.livePrompt(group.last()))
+        assertFalse(Rules.livePrompt("мой вопрос"))
+        for (badge in listOf("сейчас в эфире", "прямой эфир", "tap to watch live")) {
+            assertEquals(Screen.LIVE, Rules.classify(feed, Rules.liveBadge(badge, false), false))
+            assertEquals(Screen.UNKNOWN, Rules.classify(feed, true, true))
+        }
+        assertEquals(Screen.FEED, Rules.classify(feed, Rules.liveBadge("live", true), false))
+    }
+
     @Test fun consecutiveCommandsHaveOneSecondGap() {
         val p = ActionGap()
         assertEquals(0L, p.waitTime(100L))
