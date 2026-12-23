@@ -90,6 +90,9 @@ object Rules {
 
     fun skipOnly(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
 
+    fun allowPhotoWithField(screen: Screen, known: Boolean, actions: Boolean, navigation: Boolean, menu: Boolean) =
+        screen == Screen.PHOTO && known && actions && navigation && !menu
+
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
         val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }

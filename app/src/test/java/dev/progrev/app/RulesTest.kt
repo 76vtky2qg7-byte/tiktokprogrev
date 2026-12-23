@@ -228,6 +228,16 @@ class RulesTest {
         assertEquals(1, session.viewed)
     }
 
+    @Test fun passiveBottomFieldRequiresConfirmedPhotoFeed() {
+        assertTrue(Rules.allowPhotoWithField(Screen.PHOTO, true, true, true, false))
+        assertFalse(Rules.allowPhotoWithField(Screen.FEED, true, true, true, false))
+        assertFalse(Rules.allowPhotoWithField(Screen.UNKNOWN, true, true, true, false))
+        assertFalse(Rules.allowPhotoWithField(Screen.PHOTO, false, true, true, false))
+        assertFalse(Rules.allowPhotoWithField(Screen.PHOTO, true, true, true, true))
+        assertFalse(Rules.allowPhotoWithField(Screen.PHOTO, true, false, true, false))
+        assertFalse(Rules.allowPhotoWithField(Screen.PHOTO, true, true, false, false))
+    }
+
     @Test fun photoSwipeNotCounted() {
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))

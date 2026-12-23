@@ -10,7 +10,10 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val targets = mutableMapOf<Action, AccessibilityNodeInfo>()
     private val ambiguous = mutableSetOf<Action>()
     private val ancestors = ArrayList<AccessibilityNodeInfo>()
-    private var blocked = false
+    private val blocked: Boolean
+    private var activeInput = false
+    private var passiveField = false
+    val inputOrDialog get() = activeInput || passiveField
     private var live = false
     private val photoLabels = mutableSetOf<String>()
     private var nodes = 0
@@ -22,7 +25,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     val obstructed get() = blocked || Rules.isBlocked(labels)
     val missing: String get() = when {
         truncated -> "слишком много элементов"
-        blocked -> "поле ввода или диалог"
+        blocked -> if (passiveField && !activeInput) "неактивное поле ввода" else "активное поле или диалог"
         Rules.isBlocked(labels) -> "открыто меню или окно входа"
         labels.isEmpty() -> "нет доступных подписей"
         else -> listOfNotNull(
@@ -44,7 +47,10 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
+        val candidate = Rules.classify(labels, live, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
+        blocked = activeInput || (passiveField && !Rules.allowPhotoWithField(
+            candidate, knownFeedWindow, actions, labels.any(Rules::isNavigation), Action.COPY in targets))
+        screen = if (blocked && candidate != Screen.ERROR) Screen.UNKNOWN else candidate
         // Only compare these controls across a swipe, never during the watch timer.
         video = if (screen == Screen.FEED && canShare && (alreadyLiked || Action.LIKE in targets)) {
             VideoState(alreadyLiked,
@@ -76,11 +82,17 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         }
         val target = if (node.isClickable && node.isEnabled) node else parent
         if (node.isVisibleToUser) {
-            if (node.isEditable || node.isPassword || node.className?.endsWith("Dialog") == true)
-                blocked = true
             val rect = Rect().also(node::getBoundsInScreen)
+            if (node.isPassword || node.className?.endsWith("Dialog") == true) activeInput = true
+            if (node.isPassword) return
+            if (node.isEditable) {
+                if (node.isFocused || !node.text.isNullOrBlank() || rect.isEmpty ||
+                    rect.top < bounds.bottom - bounds.height() / 4) activeInput = true
+                else passiveField = true
+                return
+            }
             val inHeader = rect.centerY() < bounds.top + bounds.height() / 7
-            val outsideContent = inHeader || rect.centerY() > bounds.bottom - bounds.height() / 12
+            val outsideContent = inHeader || rect.centerY() > bounds.bottom - bounds.height() / 20
             // A bare fraction is only useful in a small badge at the top right.
             val counterArea = !rect.isEmpty && bounds.contains(rect.centerX(), rect.centerY()) &&
                 rect.centerX() >= bounds.right - bounds.width() / 3 &&

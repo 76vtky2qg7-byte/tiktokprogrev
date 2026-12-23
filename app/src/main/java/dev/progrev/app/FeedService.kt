@@ -180,8 +180,9 @@ class FeedService : AccessibilityService() {
         panel.refresh(s)
         if (!menuOpen && step != Step.SHARE && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
             if (missingSince == 0L) missingSince = now
-            val settle = if (step == Step.VERIFY && Rules.skipOnly(gestureSent.source)) 5000L else 2000L
-            if (feed.obstructed || now - missingSince >= settle)
+            val transitioning = step == Step.VERIFY && (feed.inputOrDialog || Rules.skipOnly(gestureSent.source))
+            val settle = if (transitioning) 5000L else 2000L
+            if ((feed.obstructed && !(transitioning && feed.inputOrDialog)) || now - missingSince >= settle)
                 return stop("Лента не распознана • ${feed.missing}")
             if (step == Step.WATCH) current = ""
             return schedule(300)
