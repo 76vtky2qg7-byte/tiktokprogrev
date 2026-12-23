@@ -12,7 +12,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val ancestors = ArrayList<AccessibilityNodeInfo>()
     private var blocked = false
     private var live = false
-    private var photo = false
+    private val photoLabels = mutableSetOf<String>()
     private var nodes = 0
     private var truncated = false
     private var likedTarget: AccessibilityNodeInfo? = null
@@ -33,7 +33,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     }
     var alreadyLiked = false
         private set
-    val canShare get() = screen != Screen.SURVEY && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
+    val canShare get() = !Rules.skipOnly(screen) && Action.SHARE in targets && Action.SHARE !in ambiguous && !obstructed && !truncated
     val canCopy get() = screen != Screen.SURVEY && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val screen: Screen
     val identity: String
@@ -42,9 +42,9 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photo)
+        screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
         val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
-            (screen != Screen.PHOTO || !Rules.photoBadge(it, false)) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
+            (screen != Screen.PHOTO || it !in photoLabels) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
         identity = when (screen) {
             Screen.PHOTO -> "PHOTO|$contentIdentity"
@@ -70,13 +70,25 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
             if (node.isEditable || node.isPassword || node.className?.endsWith("Dialog") == true)
                 blocked = true
             val rect = Rect().also(node::getBoundsInScreen)
+            val inHeader = rect.centerY() < bounds.top + bounds.height() / 7
+            val outsideContent = inHeader || rect.centerY() > bounds.bottom - bounds.height() / 12
+            // A bare fraction is only useful in a small badge at the top right.
+            val counterArea = !rect.isEmpty && bounds.contains(rect.centerX(), rect.centerY()) &&
+                rect.centerX() >= bounds.right - bounds.width() / 3 &&
+                rect.centerY() < bounds.top + bounds.height() / 3 &&
+                rect.width() <= bounds.width() / 3 && rect.height() <= bounds.height() / 10
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                node.stateDescription?.let { state ->
+                    val label = Rules.normalize(state)
+                    if (Rules.photoBadge(label, outsideContent, counterArea)) photoLabels.add(label)
+                }
+            }
             for (text in listOfNotNull(node.text, node.contentDescription)) {
                 val s = Rules.normalize(text)
                 if (s.isEmpty()) continue
                 labels.add(s)
-                if (Rules.liveBadge(s, rect.centerY() < bounds.top + bounds.height() / 7)) live = true
-                if (Rules.photoBadge(s, rect.centerY() < bounds.top + bounds.height() / 7 ||
-                        rect.centerY() > bounds.bottom - bounds.height() / 12)) photo = true
+                if (Rules.liveBadge(s, inHeader)) live = true
+                if (Rules.photoBadge(s, outsideContent, counterArea)) photoLabels.add(s)
                 if (Rules.isComments(s)) comments = target
                 if (Rules.liked(s)) {
                     alreadyLiked = true
@@ -100,7 +112,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         ancestors.removeAt(ancestors.lastIndex)
     }
 
-    fun click(action: Action): Boolean = screen != Screen.SURVEY && !blocked && !truncated && action !in ambiguous &&
+    fun click(action: Action): Boolean = !Rules.skipOnly(screen) && !blocked && !truncated && action !in ambiguous &&
         !(action == Action.LIKE && alreadyLiked) &&
         targets[action]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 

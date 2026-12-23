@@ -145,7 +145,7 @@ class FeedActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) startY = event.y
-        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * (if (photoPage || surveyPage || (livePage && variant == "photos")) .60f else .25f)) {
+        if (event.action == MotionEvent.ACTION_UP && startY - event.y > resources.displayMetrics.heightPixels * .60f) {
             if (livePage && variant == "photos" && !interceptedLive) {
                 interceptedLive = true
                 Log.i("TestFeed", "live-gesture-intercepted=$index")

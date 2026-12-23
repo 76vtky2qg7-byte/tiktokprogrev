@@ -152,6 +152,20 @@ class RulesTest {
             assertEquals(Screen.UNKNOWN, Rules.classify(listOf(label), false, false, photoBadge = true))
         }
     }
+    @Test fun photoMarkersAtScreenEdgesStillSkipThePost() {
+        for (raw in listOf("Фото, 2 из 5", "Картинка 3/8", "Изображение 1 из 2",
+            "Слайд 2 из 4", "Photo 3 of 6", "Image, 1/5", "Режим фото", "Photo mode, button")) {
+            val label = Rules.normalize(raw)
+            val badge = Rules.photoBadge(label, outsideContent = true)
+            assertTrue(raw, badge)
+            val screen = Rules.classify(feed + label, false, false, photoBadge = badge)
+            assertEquals(Screen.PHOTO, screen)
+            assertTrue(Rules.skipOnly(screen))
+        }
+        for (raw in listOf("Картинка", "Изображение", "Images", "Фото", "Фото профиля", "12/20"))
+            assertFalse(raw, Rules.photoBadge(Rules.normalize(raw), outsideContent = true))
+    }
+
     @Test fun photoDoesNotOverrideSafetyOrLive() {
         assertFalse(Rules.photoBadge("фото профиля", false))
         assertFalse(Rules.photoBadge("profile photo", false))
@@ -162,13 +176,33 @@ class RulesTest {
         assertEquals(Screen.LIVE, Rules.classify(feed, true, false, photoBadge = true))
         assertEquals(Screen.FEED, classify())
     }
-    @Test fun photoSwipeLongerAndNotCounted() {
-        val video = Rules.swipeSpec(Screen.FEED)
-        val photo = Rules.swipeSpec(Screen.PHOTO)
-        assertTrue(photo.start - photo.end > video.start - video.end)
-        assertTrue(photo.duration >= video.duration)
-        assertTrue(photo.start < 1f && photo.end > 0f)
-        assertTrue(Rules.swipeSpec(Screen.LIVE).start - Rules.swipeSpec(Screen.LIVE).end > video.start - video.end)
+    @Test fun barePhotoCounterRequiresBadgeLocationAndValidPosition() {
+        for (counter in listOf("1/5", "2 из 10", "3 of 3", "4 / 12")) {
+            assertTrue(counter, Rules.photoBadge(counter, true, counterArea = true))
+            assertFalse(counter, Rules.photoBadge(counter, false))
+        }
+        for (other in listOf("1/1", "0/5", "9/2", "1/2026", "01:15", "оценка 2/5", "1/5 лайков"))
+            assertFalse(other, Rules.photoBadge(other, true, counterArea = true))
+        for (marker in listOf("картинка", "изображения", "images", "фото"))
+            assertTrue(marker, Rules.photoBadge(marker, false))
+    }
+
+    @Test fun longSwipeRetriesOnceToTheLeftOnSamePostOnly() {
+        assertTrue(Swipe.START < 1f && Swipe.END > 0f && Swipe.START - Swipe.END >= .70f)
+        assertEquals(300L, Swipe.CHECK_DELAY_MS)
+        for (screen in listOf(Screen.FEED, Screen.PHOTO, Screen.SURVEY, Screen.LIVE)) {
+            val first = Swipe(screen, "post")
+            assertTrue(first.canRetry(screen, "post"))
+            assertFalse(first.canRetry(screen, "next"))
+            assertFalse(first.canRetry(Screen.UNKNOWN, "post"))
+            assertFalse(first.canRetry(screen, ""))
+            val second = first.copy(retry = true)
+            assertTrue(first.x - second.x in 0.05f..0.12f)
+            assertFalse(second.canRetry(screen, "post"))
+        }
+    }
+
+    @Test fun photoSwipeNotCounted() {
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))
         assertEquals(0, s.viewed)
@@ -201,7 +235,7 @@ class RulesTest {
         val survey = Rules.classify(listOf("рекомендации", "это видео слишком похоже на рекламу?",
             "да", "нет", "отправить"), false, false)
         assertEquals("SURVEY", survey.name)
-        assertEquals(Rules.swipeSpec(Screen.PHOTO), Rules.swipeSpec(survey))
+        assertTrue(Rules.skipOnly(survey))
         val session = Session(1000)
         assertFalse(session.moved(survey, "survey", "survey"))
         assertTrue(session.moved(survey, "survey", "video"))
@@ -213,7 +247,7 @@ class RulesTest {
         assertEquals(Screen.LIVE, Rules.classify(group, false, false, knownFeedWindow = true))
         assertEquals(Screen.UNKNOWN, Rules.classify(group, false, true, knownFeedWindow = true))
         assertEquals(Screen.FEED, Rules.classify(listOf("рекомендации", "лайк", "поделиться", "ведущий"), false, false))
-        assertTrue(Rules.longSkip(Screen.LIVE))
+        assertTrue(Rules.skipOnly(Screen.LIVE))
         assertTrue(Rules.liveBadge("сейчас в эфире. нажмите для просмотра", false))
     }
     @Test fun consecutiveCommandsHaveOneSecondGap() {

@@ -32,8 +32,10 @@ object Rules {
         "нажмите, чтобы посмотреть live", "нажмите, чтобы посмотреть прямой эфир",
         "нажмите, чтобы смотреть прямой эфир", "нажмите, чтобы войти в эфир",
         "tap to enter live", "watch live now", "join live")
-    private val photo = Regex("^(фото(графии|графия|пост)?|режим фото|фотопубликация|слайд-шоу|photo( mode| post| slideshow| carousel)?|photos|image carousel|slideshow)(,? (кнопка|button))?$")
-    private val photoPosition = Regex("^(фото(графия)?|изображение|слайд|photo|image|slide)[ ,.:]+\\d+\\s*(из|of|/)\\s*\\d+([ ,.:].*)?$")
+    private val photo = Regex("(фото(графии|графия)?|картинк[аи]|изображени[ея]|photos?|images?)(,? (кнопка|button))?")
+    private val photoMode = Regex("(режим фото|фотопост|фотопубликация|слайд-шоу|карусель фото|photo (mode|post|slideshow|carousel)|image carousel|slideshow)(,? (кнопка|button))?")
+    private val photoPosition = Regex("(фото(графия)?|картинка|изображение|слайд|photo|image|slide)[ ,.:]+\\d+\\s*(из|of|/)\\s*\\d+([ ,.:].*)?")
+    private val counter = Regex("([1-9]\\d?)\\s*(?:из|of|/)\\s*([1-9]\\d?)")
     private val excluded = setOf("изменить профиль", "войти", "log in",
         "настройки", "settings", "закрыть", "close", "отмена", "cancel")
 
@@ -80,8 +82,7 @@ object Rules {
         return (preview && (host || request || status)) || (host && request)
     }
 
-    fun longSkip(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
-    fun skipOnly(screen: Screen) = longSkip(screen)
+    fun skipOnly(screen: Screen) = screen == Screen.PHOTO || screen == Screen.SURVEY || screen == Screen.LIVE
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
@@ -96,16 +97,31 @@ object Rules {
         return if (controls) Screen.FEED else Screen.UNKNOWN
     }
 
-    fun photoBadge(label: String, outsideContent: Boolean): Boolean =
-        !outsideContent && (photo.matches(label) || photoPosition.matches(label))
-
-    data class SwipeSpec(val start: Float, val end: Float, val duration: Long)
-    fun swipeSpec(screen: Screen) = if (longSkip(screen))
-        SwipeSpec(.86f, .16f, 460L) else SwipeSpec(.77f, .34f, 300L)
+    fun photoBadge(label: String, outsideContent: Boolean, counterArea: Boolean = false): Boolean {
+        if (photoMode.matches(label) || photoPosition.matches(label) ||
+            (!outsideContent && photo.matches(label))) return true
+        if (!counterArea) return false
+        val (index, total) = counter.matchEntire(label)?.destructured ?: return false
+        return total.toInt() >= 2 && index.toInt() <= total.toInt()
+    }
 
     fun liveBadge(label: String, inHeader: Boolean): Boolean {
         val name = live.firstOrNull { marker(label, it) } ?: return false
         return !(inHeader && name == "live")
+    }
+}
+
+data class Swipe(val source: Screen, val identity: String, val retry: Boolean = false) {
+    val x get() = if (retry) .42f else .50f
+
+    fun canRetry(screen: Screen, label: String) =
+        !retry && screen == source && label.isNotBlank() && label == identity
+
+    companion object {
+        const val START = .86f
+        const val END = .13f
+        const val DURATION_MS = 500L
+        const val CHECK_DELAY_MS = 300L
     }
 }
 

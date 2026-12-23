@@ -30,8 +30,7 @@ class FeedService : AccessibilityService() {
     private enum class Step { WATCH, SHARE, MENU, RETURN, SWIPING, VERIFY }
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
-    private var from = Screen.UNKNOWN
-    private var skipRetries = 0
+    private lateinit var gestureSent: Swipe
     private var pausedAt = 0L
     private var focusGrace = FocusGrace()
     private var gap = ActionGap()
@@ -54,7 +53,6 @@ class FeedService : AccessibilityService() {
         focusGrace = FocusGrace()
         gap = ActionGap()
         current = ""
-        skipRetries = 0
         session = Session(store.minutes * 60000L)
         deadline = elapsedRealtime() + 25000
         missingSince = 0L
@@ -161,7 +159,7 @@ class FeedService : AccessibilityService() {
         panel.refresh(s)
         if (!menuOpen && step != Step.SHARE && (feed.screen == Screen.UNKNOWN || feed.identity.isBlank())) {
             if (missingSince == 0L) missingSince = now
-            val settle = if (step == Step.VERIFY && Rules.longSkip(from)) 5000L else 2000L
+            val settle = if (step == Step.VERIFY && Rules.skipOnly(gestureSent.source)) 5000L else 2000L
             if (feed.obstructed || now - missingSince >= settle)
                 return stop("Лента не распознана • ${feed.missing}")
             if (step == Step.WATCH) current = ""
@@ -174,31 +172,38 @@ class FeedService : AccessibilityService() {
         if (step != Step.SWIPING && step != Step.VERIFY && wait > 0L)
             return schedule(minOf(350L, wait))
 
-        when (step) {
-            Step.SWIPING -> return stop("Нет ответа на жест")
-            Step.VERIFY -> {
-                if (!s.moved(from, current, feed.identity)) {
-                    if (now < deadline) schedule(300)
-                    else if (Rules.longSkip(from) && feed.screen == from && !s.paused && skipRetries < 2) {
-                        skipRetries++
-                        swipe(feed, s)
-                    } else stop("Смена публикации не подтверждена")
-                    return
-                }
-                store.prefs.edit().putInt("viewed", s.viewed).apply()
-                store.log(when (from) {
-                    Screen.LIVE -> "LIVE пропущен"
-                    Screen.PHOTO -> "Фотопост пропущен"
-                    Screen.SURVEY -> "Опрос пропущен"
-                    else -> "Просмотрено • ${s.viewed}"
-                })
-                skipRetries = 0
-                panel.refresh(s)
-                current = ""
-                step = Step.WATCH
-                if (s.paused) return schedule(800)
-                if (wait > 0L) return schedule(wait)
+        if (step == Step.SWIPING) return stop("Нет ответа на жест")
+        if (step == Step.VERIFY) {
+            val sent = gestureSent
+            if (!s.moved(sent.source, sent.identity, feed.identity)) {
+                if (s.paused) return schedule(300)
+                if (!feed.canCopy && sent.canRetry(feed.screen, feed.identity))
+                    return swipe(feed, s, retry = true)
+                if (now < deadline) schedule(300)
+                else stop("Смена публикации не подтверждена")
+                return
             }
+            store.prefs.edit().putInt("viewed", s.viewed).apply()
+            store.log(when (sent.source) {
+                Screen.LIVE -> "LIVE пропущен"
+                Screen.PHOTO -> "Фотопост пропущен"
+                Screen.SURVEY -> "Опрос пропущен"
+                else -> "Просмотрено • ${s.viewed}"
+            })
+            panel.refresh(s)
+            current = ""
+            step = Step.WATCH
+            if (s.paused) return schedule(800)
+            if (wait > 0L) return schedule(wait)
+        }
+
+        // A photo marker can appear after the video controls have loaded.
+        if (feed.screen == Screen.PHOTO) {
+            if (feed.windowId == windowId && !feed.canCopy) return swipe(feed, s)
+            if (menuOpen && now < deadline) return schedule(350)
+            return stop("Фотопост перекрыт меню")
+        }
+        when (step) {
             Step.MENU -> {
                 if (feed.canCopy) {
                     if (!feed.click(Action.COPY)) return stop("Не удалось нажать «Скопировать ссылку»")
@@ -210,23 +215,16 @@ class FeedService : AccessibilityService() {
                 return schedule(350)
             }
             Step.RETURN -> {
-                if (feed.screen == Screen.SURVEY && feed.windowId == windowId) {
-                    current = feed.identity
-                    return swipe(feed, s)
-                }
-                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) {
+                if (feed.screen == Screen.SURVEY && feed.windowId == windowId) return swipe(feed, s)
+                if (feed.windowId != windowId || feed.canCopy || !feed.canShare || feed.screen != Screen.FEED) {
                     if (now >= deadline) return stop("Лента не вернулась после копирования")
                     return schedule(350)
                 }
-                current = feed.identity
-                return swipe(feed, s, Screen.FEED)
+                return swipe(feed, s)
             }
             Step.SHARE -> {
-                if (feed.screen == Screen.SURVEY) {
-                    current = feed.identity
-                    return swipe(feed, s)
-                }
-                if (feed.obstructed || feed.screen == Screen.LIVE || feed.screen == Screen.PHOTO) return stop("Неизвестное окно")
+                if (feed.screen == Screen.SURVEY) return swipe(feed, s)
+                if (feed.obstructed || feed.screen == Screen.LIVE) return stop("Неизвестное окно")
                 if (!feed.canShare) {
                     if (now >= deadline) return stop("Кнопка «Поделиться» недоступна")
                     return schedule(300)
@@ -234,12 +232,10 @@ class FeedService : AccessibilityService() {
                 return share(feed)
             }
             Step.WATCH -> Unit
+            Step.VERIFY, Step.SWIPING -> return
         }
 
-        if (Rules.skipOnly(feed.screen)) {
-            current = feed.identity
-            return swipe(feed, s)
-        }
+        if (Rules.skipOnly(feed.screen)) return swipe(feed, s)
         if (current != feed.identity) {
             current = feed.identity
             due = now + Random.nextInt(store.low, store.high + 1) * 1000L
@@ -266,36 +262,36 @@ class FeedService : AccessibilityService() {
         schedule(350)
     }
 
-    private fun swipe(feed: Feed, s: Session, source: Screen = feed.screen) {
+    private fun swipe(feed: Feed, s: Session, retry: Boolean = false) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
-        val spec = Rules.swipeSpec(source)
-        val x = if (source == Screen.LIVE) b.left + b.width() *
-            when (skipRetries) { 1 -> .60f; 2 -> .25f; else -> .38f }
-            else b.exactCenterX()
+        val swipe = Swipe(feed.screen, feed.identity, retry)
+        val x = b.left + b.width() * swipe.x
         val path = Path().apply {
-            moveTo(x, b.top + b.height() * spec.start)
-            lineTo(x, b.top + b.height() * spec.end)
+            moveTo(x, b.top + b.height() * Swipe.START)
+            lineTo(x, b.top + b.height() * Swipe.END)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, spec.duration)).build()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, Swipe.DURATION_MS)).build()
         step = Step.SWIPING
-        from = source
+        gestureSent = swipe
+        fun verify() {
+            if (session !== s) return
+            step = Step.VERIFY
+            deadline = elapsedRealtime() + 3000
+            schedule(Swipe.CHECK_DELAY_MS)
+        }
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription) {
-                if (session !== s) return
-                step = Step.VERIFY
-                deadline = elapsedRealtime() + 3000
-                schedule(600)
-            }
+            override fun onCompleted(gestureDescription: GestureDescription) = verify()
             override fun onCancelled(gestureDescription: GestureDescription) {
-                if (session === s) stop("Жест отменён")
+                if (session !== s) return
+                if (!retry) verify() else stop("Жест отменён")
             }
         }, handler)
         if (accepted) {
             gap.acted(elapsedRealtime())
             schedule(3500)
-        } else stop("Жест отклонён")
+        } else if (!retry) verify() else stop("Жест отклонён")
     }
 
     private fun showPanel() {
