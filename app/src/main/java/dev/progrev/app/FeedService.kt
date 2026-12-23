@@ -14,6 +14,7 @@ import kotlin.random.Random
 
 class FeedService : AccessibilityService() {
     companion object {
+        private const val TOO_FAST = "TikTok просит не нажимать так быстро. Сделайте перерыв"
         var instance: FeedService? = null
             private set
     }
@@ -80,11 +81,19 @@ class FeedService : AccessibilityService() {
         handler.postDelayed(tick, delay)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) = Unit
+    // Всплывающие сообщения TikTok не всегда есть в дереве окна. Тексты не сохраняются.
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (session != null && event.packageName?.toString() == target &&
+            event.text.any { Rules.tooFast(Rules.normalize(it)) }) stop(TOO_FAST)
+    }
 
     private fun holdWindow(reason: String, active: String?, focused: String?, foreignApp: Boolean): Feed? {
         val now = elapsedRealtime()
-        val detail = " • окно " + (active ?: "нет") + ", фокус " + (focused ?: "нет")
+        // Только служебные данные окон: без подписей и текста.
+        val detail = " • окно " + (active ?: "нет") + ", фокус " + (focused ?: "нет") +
+            ", шаг " + step + ", окна " + windows.joinToString(" ") {
+                "${it.id}/${it.type}" + if (it.isFocused) "*" else ""
+            }
         if (!focusGrace.holding) store.log("Ожидание окна$detail")
         if (focusGrace.blocked(now, foreignApp) == WindowDecision.STOP)
             stop(reason + detail)
@@ -122,6 +131,9 @@ class FeedService : AccessibilityService() {
         if (focusGrace.holding) {
             val elapsed = focusGrace.ready(elapsedRealtime())
             deadline += elapsed
+            // Время под чужим окном не считается просмотром и ожиданием загрузки ленты.
+            if (session?.paused == false) due += elapsed
+            missingSince = 0L
             store.log("Лента восстановлена")
         }
         return Feed(root, knownFeedWindow = windowId != -1 && root.windowId == windowId && !menuOpen).also {
@@ -140,6 +152,7 @@ class FeedService : AccessibilityService() {
             return
         }
         val now = elapsedRealtime()
+        if (feed.tooFast) return stop(TOO_FAST)
         if (feed.needsLogin) return stop("Войдите в TikTok и откройте рекомендации")
         if (windowId == -1) {
             if (feed.screen == Screen.UNKNOWN || feed.identity.isBlank()) {

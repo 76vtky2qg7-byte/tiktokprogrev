@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             high = slider("Просмотр до", "high", store.high, 60, "с") {
                 if (it < low.progress) low.progress = it
             }
-            slider("Длительность", "minutes", store.minutes, 120, "мин") {}
+            slider("Длительность", "minutes", store.minutes, 720, "мин") {}
             put(label(getString(R.string.auto_cycle), 14, muted).apply {
                 setLineSpacing(dp(3).toFloat(), 1f)
             }, 6)

@@ -17,6 +17,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private var truncated = false
     private var likedTarget: AccessibilityNodeInfo? = null
     private var comments: AccessibilityNodeInfo? = null
+    val tooFast get() = labels.any(Rules::tooFast)
     val needsLogin get() = Rules.loginRequired(labels)
     val obstructed get() = blocked || Rules.isBlocked(labels)
     val missing: String get() = when {

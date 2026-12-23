@@ -25,7 +25,13 @@ object Rules {
 
     private val failures = listOf("что-то пошло не так", "ошибка", "нет подключения", "повторить попытку",
         "нет интернета", "не удалось загрузить", "something went wrong", "network error", "try again",
-        "no internet", "verify to continue", "подтвердите, что вы", "captcha")
+        "no internet")
+    private val checks = listOf("verify to continue", "подтвердите, что вы", "captcha")
+    private val fast = listOf("нажимаете слишком быстро", "нажимаете слишком часто", "не нажимайте так быстро",
+        "слишком быстро нажимаете", "tapping too fast", "tapping too quickly", "you're going too fast", "youre going too fast")
+    // Предупреждение TikTok о частоте действий: сеанс нужно остановить.
+    fun tooFast(label: String) = label.length <= 120 && fast.any { it in label }
+
     private val live = setOf("live", "прямой эфир", "в прямом эфире", "сейчас в эфире", "live now", "смотреть live", "watch live",
         "войти в эфир", "нажмите, чтобы смотреть live", "tap to watch live",
         "смотреть прямой эфир", "смотреть трансляцию", "смотреть эфир", "смотреть трансляцию live",
@@ -86,14 +92,16 @@ object Rules {
 
     fun classify(labels: List<String>, liveBadge: Boolean, blocked: Boolean, actionGroup: Boolean = false,
                  knownFeedWindow: Boolean = false, photoBadge: Boolean = false): Screen {
-        if (labels.any { s -> failures.any { s.startsWith(it) } }) return Screen.ERROR
+        val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
+        // Длинная подпись рядом с кнопками ролика — это описание, а не сообщение об ошибке.
+        if (labels.any { s -> checks.any { s.startsWith(it) } ||
+                (failures.any { s.startsWith(it) } && !(controls && s.length > 40)) }) return Screen.ERROR
         if (blocked || isBlocked(labels) || loginRequired(labels)) return Screen.UNKNOWN
         val navigation = labels.any(::isNavigation)
         if (isSurvey(labels)) return if (navigation || knownFeedWindow) Screen.SURVEY else Screen.UNKNOWN
         if (liveBadge || groupLive(labels)) return if (navigation || actionGroup || knownFeedWindow) Screen.LIVE else Screen.UNKNOWN
         if (photoBadge) return if (navigation || actionGroup || knownFeedWindow) Screen.PHOTO else Screen.UNKNOWN
         if (!navigation && !actionGroup) return Screen.UNKNOWN
-        val controls = labels.any { share.matches(it) } && labels.any { like.matches(it) || liked(it) }
         return if (controls) Screen.FEED else Screen.UNKNOWN
     }
 

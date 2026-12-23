@@ -63,6 +63,18 @@ class RulesTest {
     @Test fun english() = assertEquals(Screen.FEED, Rules.classify(listOf("for you", "like, 12", "share"), false, false))
     @Test fun notEnoughEvidence() = assertEquals(Screen.UNKNOWN, Rules.classify(listOf("лайк", "поделиться"), false, false))
     @Test fun errorOverridesLive() = assertEquals(Screen.ERROR, classify("ошибка сети", live = true))
+    @Test fun longCaptionIsNotAnError() {
+        assertEquals(Screen.FEED, classify("ошибка, которую совершают все новички в спортзале"))
+        assertEquals(Screen.ERROR, classify("ошибка сети"))
+        assertEquals(Screen.ERROR, classify("подтвердите, что вы человек, чтобы продолжить просмотр"))
+    }
+    @Test fun tooFastWarningIsDetected() {
+        assertTrue(Rules.tooFast(Rules.normalize("Вы нажимаете слишком быстро. Подождите")))
+        assertTrue(Rules.tooFast(Rules.normalize("You’re tapping too fast. Take a break!")))
+        assertTrue(Rules.tooFast(Rules.normalize("You’re going too fast")))
+        assertTrue(Rules.tooFast(Rules.normalize("You're going too fast")))
+        assertFalse(Rules.tooFast(Rules.normalize("Время летит слишком быстро")))
+    }
     @Test fun inputStops() = assertEquals(Screen.UNKNOWN, classify(blocked = true))
     @Test fun dialogStops() = assertEquals(Screen.UNKNOWN, classify("закрыть"))
     @Test fun liveBadge() = assertEquals(Screen.LIVE, classify(live = Rules.liveBadge("live", false)))
