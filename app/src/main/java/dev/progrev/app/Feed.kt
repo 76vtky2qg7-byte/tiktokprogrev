@@ -38,16 +38,24 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     val canCopy get() = screen != Screen.SURVEY && Action.COPY in targets && Action.COPY !in ambiguous && !blocked && !truncated
     val screen: Screen
     val identity: String
+    val video: VideoState?
 
     init {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
         screen = Rules.classify(labels, live, blocked || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
+        // Only compare these controls across a swipe, never during the watch timer.
+        video = if (screen == Screen.FEED && canShare && (alreadyLiked || Action.LIKE in targets)) {
+            VideoState(alreadyLiked,
+                labels.firstOrNull { it.any(Char::isDigit) && Rules.isComments(it) },
+                labels.firstOrNull { it.any(Char::isDigit) && Rules.button(it) == Action.SHARE })
+        } else null
         val contentIdentity = labels.filter { Rules.button(it) == null && !Rules.liked(it) && !Rules.isComments(it) &&
             (screen != Screen.PHOTO || it !in photoLabels) && it.any(Char::isLetter) && !it.matches(TIME) && !it.matches(COUNT) }
             .joinToString("|")
         identity = when (screen) {
+            Screen.FEED -> "FEED|$contentIdentity"
             Screen.PHOTO -> "PHOTO|$contentIdentity"
             Screen.SURVEY -> "SURVEY|$contentIdentity"
             else -> contentIdentity

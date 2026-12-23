@@ -119,7 +119,17 @@ object Rules {
     }
 }
 
-data class Swipe(val source: Screen, val identity: String, val retry: Boolean = false) {
+data class VideoState(val liked: Boolean, val comments: String?, val shares: String?) {
+    fun changedTo(next: VideoState): Boolean {
+        // A delayed like on the old video is not a transition.
+        if (liked && !next.liked) return true
+        return comments != null && next.comments != null && comments != next.comments &&
+            shares != null && next.shares != null && shares != next.shares
+    }
+}
+
+data class Swipe(val source: Screen, val identity: String, val retry: Boolean = false,
+                 val video: VideoState? = null) {
     val x get() = if (retry) .42f else .50f
 
     fun canRetry(screen: Screen, label: String) =
@@ -170,8 +180,8 @@ class Session(val length: Long) {
         if (!paused && last != 0L) remaining = (remaining - (now - last)).coerceAtLeast(0)
         last = now
     }
-    fun moved(from: Screen, previous: String, current: String): Boolean {
-        if (previous == current || current.isBlank()) return false
+    fun moved(from: Screen, previous: String, current: String, videoChanged: Boolean = false): Boolean {
+        if (current.isBlank() || (previous == current && !(from == Screen.FEED && videoChanged))) return false
         if (from == Screen.FEED) viewed++
         return true
     }

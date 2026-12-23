@@ -214,6 +214,20 @@ class RulesTest {
         }
     }
 
+    @Test fun identicalCaptionsNeedIndependentTransitionEvidence() {
+        val old = VideoState(true, "comments, 12", "share, 5")
+        assertFalse(old.changedTo(old))
+        assertFalse(old.changedTo(old.copy(comments = "comments, 13")))
+        assertFalse(old.copy(liked = false).changedTo(old))
+        assertTrue(old.changedTo(old.copy(liked = false)))
+        assertTrue(old.changedTo(VideoState(true, "comments, 22", "share, 9")))
+        val session = Session(1000)
+        assertFalse(session.moved(Screen.FEED, "same", "same"))
+        assertFalse(session.moved(Screen.PHOTO, "same", "same", true))
+        assertTrue(session.moved(Screen.FEED, "same", "same", true))
+        assertEquals(1, session.viewed)
+    }
+
     @Test fun photoSwipeNotCounted() {
         val s = Session(1000)
         assertTrue(s.moved(Screen.PHOTO, "photo a", "video b"))

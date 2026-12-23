@@ -32,6 +32,8 @@ class FeedService : AccessibilityService() {
     private var step = Step.WATCH
     private val menuOpen get() = step == Step.MENU || step == Step.RETURN
     private lateinit var gestureSent: Swipe
+    private var pageScrolled = false
+    private var swipeHeight = 0
     private var pausedAt = 0L
     private var focusGrace = FocusGrace()
     private var gap = ActionGap()
@@ -83,8 +85,14 @@ class FeedService : AccessibilityService() {
 
     // Всплывающие сообщения TikTok не всегда есть в дереве окна. Тексты не сохраняются.
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (session != null && event.packageName?.toString() == target &&
-            event.text.any { Rules.tooFast(Rules.normalize(it)) }) stop(TOO_FAST)
+        if (session == null || event.packageName?.toString() != target) return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            if ((step == Step.SWIPING || step == Step.VERIFY) && event.windowId == windowId &&
+                gestureSent.source == Screen.FEED && event.scrollDeltaY >= swipeHeight / 2 &&
+                event.scrollDeltaY > kotlin.math.abs(event.scrollDeltaX)) pageScrolled = true
+            return
+        }
+        if (event.text.any { Rules.tooFast(Rules.normalize(it)) }) stop(TOO_FAST)
     }
 
     private fun holdWindow(reason: String, active: String?, focused: String?, foreignApp: Boolean): Feed? {
@@ -188,12 +196,15 @@ class FeedService : AccessibilityService() {
         if (step == Step.SWIPING) return stop("Нет ответа на жест")
         if (step == Step.VERIFY) {
             val sent = gestureSent
-            if (!s.moved(sent.source, sent.identity, feed.identity)) {
+            val next = feed.video
+            val changed = next != null && !feed.canCopy &&
+                (pageScrolled || sent.video?.changedTo(next) == true)
+            if (!s.moved(sent.source, sent.identity, feed.identity, changed)) {
                 if (s.paused) return schedule(300)
                 if (!feed.canCopy && sent.canRetry(feed.screen, feed.identity))
                     return swipe(feed, s, retry = true)
                 if (now < deadline) schedule(300)
-                else stop("Смена публикации не подтверждена")
+                else stop("После двух свайпов нет признаков смены публикации • " + sent.source)
                 return
             }
             store.prefs.edit().putInt("viewed", s.viewed).apply()
@@ -278,7 +289,10 @@ class FeedService : AccessibilityService() {
     private fun swipe(feed: Feed, s: Session, retry: Boolean = false) {
         val b = feed.bounds
         if (b.isEmpty) return stop("Лента недоступна")
-        val swipe = Swipe(feed.screen, feed.identity, retry)
+        val swipe = if (retry) gestureSent.copy(retry = true)
+            else Swipe(feed.screen, feed.identity, video = feed.video)
+        pageScrolled = false
+        swipeHeight = b.height()
         val x = b.left + b.width() * swipe.x
         val path = Path().apply {
             moveTo(x, b.top + b.height() * Swipe.START)
