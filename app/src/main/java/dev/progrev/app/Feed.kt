@@ -14,6 +14,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private var inputBlock: String? = null
     private val activeInput get() = inputBlock != null
     private var passiveField = false
+    private var unfocusedText = false
     private var livePromptField = false
     val inputOrDialog get() = activeInput || passiveField
     private var live = false
@@ -51,12 +52,15 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         read(root, 0, null)
         val group = setOf(targets[Action.LIKE] ?: likedTarget, targets[Action.SHARE], comments)
         val actions = null !in group && group.size == 3 && ambiguous.isEmpty()
-        groupPreview = grid.matches()
+        groupPreview = grid.matches() || Rules.groupPreviewLabels(labels)
+        // A preview can expose the question prompt as editable text before the grid.
+        // Only decide after visiting all nodes. Never override a focused input or dialog.
         val candidate = Rules.classify(labels, live || groupPreview, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
         val navigation = labels.any(Rules::isNavigation)
         val menu = Action.COPY in targets
         val livePreview = candidate == Screen.LIVE && !menu &&
             (navigation || (knownFeedWindow && (groupPreview || Rules.groupLive(labels))))
+        if (unfocusedText && !activeInput && !(groupPreview && livePreview)) inputBlock = "поле с текстом"
         blocked = activeInput || (passiveField && !livePreview && (livePromptField ||
             !Rules.allowPhotoWithField(candidate, knownFeedWindow, actions, navigation, menu)))
         screen = if (blocked && candidate != Screen.ERROR) Screen.UNKNOWN else candidate
@@ -101,10 +105,11 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
             if (node.isEditable) {
                 val value = Rules.normalize(node.text ?: "")
                 val hint = node.isShowingHintText || (value.isNotBlank() && value == Rules.normalize(node.hintText ?: ""))
-                if (!Rules.previewField(node.isFocused, hint, value)) {
-                    if (!activeInput) inputBlock = if (node.isFocused) "поле в фокусе" else "поле с текстом"
+                if (node.isFocused) {
+                    if (!activeInput) inputBlock = "поле в фокусе"
                     return
                 }
+                if (!Rules.previewField(false, hint, value)) unfocusedText = true
                 passiveField = true
                 // Only a confirmed LIVE preview may contain a floating or unpositioned hint.
                 if (rect.isEmpty || rect.top < bounds.bottom - bounds.height() / 4 ||

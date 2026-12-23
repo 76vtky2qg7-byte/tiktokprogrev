@@ -307,6 +307,12 @@ class RulesTest {
         assertTrue(grid.matches())
     }
 
+    @Test fun collapsedGroupCellsNeedAllFourMarkers() {
+        val labels = listOf("ведущий", "+ запросить", "нажмите для просмотра", "сейчас в эфире")
+        assertTrue(Rules.groupPreviewLabels(labels))
+        for (label in labels) assertFalse(Rules.groupPreviewLabels(labels - label))
+    }
+
     @Test fun groupLiveEditorMustBeInactive() {
         assertTrue(Rules.previewField(false, true, "другая подсказка"))
         assertTrue(Rules.previewField(false, false, "service+: задайте любой вопрос!"))

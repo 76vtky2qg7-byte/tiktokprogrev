@@ -89,6 +89,13 @@ object Rules {
     fun previewField(focused: Boolean, showingHint: Boolean, text: String) =
         !focused && (showingHint || text.isBlank() || livePrompt(text))
 
+    // Some clients expose captions but give every cell the same bounds.
+    fun groupPreviewLabels(labels: List<String>): Boolean =
+        labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") } &&
+        labels.any { marker(it, "сейчас в эфире") || marker(it, "live now") } &&
+        labels.any { marker(it, "ведущий") || marker(it, "host") } &&
+        labels.any { marker(it.trimStart('+', '＋', ' '), "запросить") || marker(it, "request") }
+
     fun groupLive(labels: List<String>): Boolean {
         val preview = labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") ||
             marker(it, "нажмите для просмотра live") || marker(it, "tap to watch live") }
