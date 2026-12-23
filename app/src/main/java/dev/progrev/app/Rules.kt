@@ -83,7 +83,11 @@ object Rules {
     private val livePrompts = setOf("задайте любой вопрос", "задайте вопрос", "ask anything", "ask a question",
         "добавить комментарий", "напишите комментарий", "add comment", "add a comment")
 
-    fun livePrompt(text: String) = text.removePrefix("service+").trim().trimEnd('!', '.', '…') in livePrompts
+    fun livePrompt(text: String) = text.removePrefix("service+").trimStart(' ', ':', '·')
+        .trimEnd('!', '.', '…', ' ') in livePrompts
+
+    fun previewField(focused: Boolean, showingHint: Boolean, text: String) =
+        !focused && (showingHint || text.isBlank() || livePrompt(text))
 
     fun groupLive(labels: List<String>): Boolean {
         val preview = labels.any { marker(it, "нажмите для просмотра") || marker(it, "tap to watch") ||

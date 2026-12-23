@@ -11,7 +11,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     private val ambiguous = mutableSetOf<Action>()
     private val ancestors = ArrayList<AccessibilityNodeInfo>()
     private val blocked: Boolean
-    private var activeInput = false
+    private var inputBlock: String? = null
+    private val activeInput get() = inputBlock != null
     private var passiveField = false
     private var livePromptField = false
     val inputOrDialog get() = activeInput || passiveField
@@ -26,7 +27,7 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
     val obstructed get() = blocked || Rules.isBlocked(labels)
     val missing: String get() = when {
         truncated -> "слишком много элементов"
-        blocked -> if (passiveField && !activeInput) "неактивное поле ввода" else "активное поле или диалог"
+        blocked -> inputBlock ?: "неактивное поле ввода"
         Rules.isBlocked(labels) -> "открыто меню или окно входа"
         labels.isEmpty() -> "нет доступных подписей"
         else -> listOfNotNull(
@@ -51,7 +52,8 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         val candidate = Rules.classify(labels, live, activeInput || truncated, actions, knownFeedWindow, photoLabels.isNotEmpty())
         val navigation = labels.any(Rules::isNavigation)
         val menu = Action.COPY in targets
-        val livePreview = candidate == Screen.LIVE && navigation && !menu
+        val livePreview = candidate == Screen.LIVE && !menu &&
+            (navigation || (knownFeedWindow && Rules.groupLive(labels)))
         blocked = activeInput || (passiveField && !livePreview && (livePromptField ||
             !Rules.allowPhotoWithField(candidate, knownFeedWindow, actions, navigation, menu)))
         screen = if (blocked && candidate != Screen.ERROR) Screen.UNKNOWN else candidate
@@ -88,19 +90,22 @@ class Feed(root: AccessibilityNodeInfo, knownFeedWindow: Boolean = false) {
         val target = if (node.isClickable && node.isEnabled) node else parent
         if (node.isVisibleToUser) {
             val rect = Rect().also(node::getBoundsInScreen)
-            if (node.isPassword || node.className?.endsWith("Dialog") == true) activeInput = true
-            if (node.isPassword) return
+            if (node.isPassword) {
+                inputBlock = "поле пароля"
+                return
+            }
+            if (node.className?.endsWith("Dialog") == true) inputBlock = "диалог"
             if (node.isEditable) {
-                val prompt = Rules.livePrompt(Rules.normalize(node.text ?: ""))
-                if (node.isFocused || (!node.text.isNullOrBlank() && !prompt) || rect.isEmpty ||
-                    rect.top < bounds.bottom - bounds.height() / 4) activeInput = true
-                else {
-                    passiveField = true
-                    if (prompt) {
-                        livePromptField = true
-                        labels.add("задайте вопрос")
-                    }
+                val value = Rules.normalize(node.text ?: "")
+                if (!Rules.previewField(node.isFocused, node.isShowingHintText, value)) {
+                    if (!activeInput) inputBlock = if (node.isFocused) "поле в фокусе" else "поле с текстом"
+                    return
                 }
+                passiveField = true
+                // Only a confirmed LIVE preview may contain a floating or unpositioned hint.
+                if (rect.isEmpty || rect.top < bounds.bottom - bounds.height() / 4 ||
+                    !value.isBlank()) livePromptField = true
+                if (Rules.livePrompt(value)) labels.add(value)
                 return
             }
             val inHeader = rect.centerY() < bounds.top + bounds.height() / 7

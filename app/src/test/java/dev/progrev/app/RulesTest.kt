@@ -278,6 +278,12 @@ class RulesTest {
         assertEquals(0, session.viewed)
     }
 
+    @Test fun groupLiveEditorMustBeInactive() {
+        assertTrue(Rules.previewField(false, true, "другая подсказка"))
+        assertTrue(Rules.previewField(false, false, "service+: задайте любой вопрос!"))
+        assertFalse(Rules.previewField(true, true, "задайте вопрос"))
+        assertFalse(Rules.previewField(false, false, "текст пользователя"))
+    }
     @Test fun groupLiveRequiresLongSwipeWithoutVideoActions() {
         val group = listOf("ведущий", "запросить", "нажмите для просмотра")
         assertEquals(Screen.LIVE, Rules.classify(group, false, false, knownFeedWindow = true))
